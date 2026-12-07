@@ -1,8 +1,34 @@
 # Media Pulse
 
-A private, local dashboard for Hardcover books, Komga comics and Nuvio watch activity. It caches the latest snapshots in SQLite, polls configured providers every 15 minutes, and posts a seven-day Markdown digest to ntfy on Sunday at 19:00 Europe/London by default.
+**One private dashboard for everything your household reads and watches, plus a Sunday evening digest.**
 
-## Run with Docker Compose
+Media Pulse is a small, self-hosted service that pulls activity from three places and puts it in one view:
+
+- 📚 **[Hardcover](https://hardcover.app)**: books you're reading and books you finished this week
+- 🦸 **[Komga](https://komga.org)**: newly added comics (grouped by series) and your "On Deck" queue
+- 🎬 **[Nuvio](https://nuvio.tv)**: what you've watched and what you're partway through
+
+Everything is cached locally in SQLite, so the dashboard loads instantly. Every Sunday at 19:00 (Europe/London by default) it sends a Markdown summary of the past seven days to your [ntfy](https://ntfy.sh) topic.
+
+## Features
+
+- **Household members.** Add each person with their own colour, Hardcover token, Nuvio profile and optional Komga key. Filter the whole dashboard by person with one click, and see colour-coded badges on every card.
+- **Visual dashboard.** Covers and posters, progress bars, a stats summary and a this-week activity feed in a responsive dark layout.
+- **Sunday digest.** A push notification grouped by person: books finished, comics added, things watched.
+- **Recommended next.** "Because Marc finished *Dune*…" suggestions from [TasteDive](https://tastedive.com) and [TMDB](https://www.themoviedb.org), with anything you've already read or watched filtered out. Optional, and works with either key alone.
+- **Configure in the browser.** Add service details on the Settings page instead of editing files. Saved secrets are masked and never shown again.
+- **Resilient syncing.** Polls every 15 minutes. A provider that is down or unconfigured is skipped without affecting the others, and Nuvio uses cursor-based delta pulls so events are never duplicated.
+- **Optional webhook.** Post a short headline to a `ha-quip-engine` webhook after each digest.
+
+## Tech stack
+
+Python 3.12 · FastAPI · Uvicorn · httpx · APScheduler · aiosqlite · Jinja2 · Docker
+
+## Contents
+
+[Quick start](#quick-start) · [Configuration reference](#configuration-reference) · [Household members](#household-members) · [How syncing works](#how-syncing-works) · [Local development](#local-development)
+
+## Quick start
 
 1. Copy `.env.example` to `.env`. Never commit `.env`.
 2. Run `docker compose up -d --build`.
@@ -10,7 +36,7 @@ A private, local dashboard for Hardcover books, Komga comics and Nuvio watch act
 
 The named `media-pulse-data` volume persists the SQLite database at `/data/media-pulse.sqlite3`. If replacing it with a bind mount, ensure the directory is writable by container UID 10001. Back up this volume to preserve cursors and activity.
 
-## Configuration
+## Configuration reference
 
 All settings are optional except those needed for each integration. Partially configured providers are disabled. The dashboard starts without credentials and shows its provider status. Service and notification settings can be edited in the dashboard; changes persist in SQLite, take precedence over environment variables, and are applied without restarting. Empty password and token fields retain existing values; use the corresponding checkbox to remove a secret. Clearing a value in the form overrides an environment value, rather than reverting to it. Changing a provider's connection clears its cached snapshot and schedules a fresh poll; previously recorded activity remains in the database.
 
@@ -36,7 +62,7 @@ Members (name, color, Hardcover token, Nuvio profile ID, optional Komga API key)
 
 Komga's "recently added" feed is shared and labelled **Household** (uses the global API key); a member's own Komga key, if set, adds their personal On Deck. Items on both lists can appear twice. The dashboard has filter pills (client-side) and member badges; the Sunday digest is grouped per member.
 
-## Sync and digest semantics
+## How syncing works
 
 - Hardcover finished reads are recorded by read ID and finish date. If a finished book has no dated reads, its `updated_at` is used as an approximation. Date-only finishes are interpreted as midnight UTC.
 - Komga's latest books are grouped by series when their creation timestamps fall in the past seven days. On-deck items are displayed separately. This tracks additions, not comic reading history.
