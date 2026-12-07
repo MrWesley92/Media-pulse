@@ -45,12 +45,14 @@ docker compose up -d
 Or with plain Docker:
 
 ```bash
-docker run -d --name media-pulse --restart unless-stopped -p 127.0.0.1:8000:8000 -v media-pulse-data:/data ghcr.io/mrwesley92/media-pulse:latest
+docker run -d --name media-pulse --restart unless-stopped -p 8000:8000 -v media-pulse-data:/data ghcr.io/mrwesley92/media-pulse:latest
 ```
+
+Port 8000 already in use? Pick another with `MEDIA_PULSE_PORT=8080 docker compose up -d` (or put it in a `.env` file next to `compose.yaml`), or change the left side of `-p` for `docker run`, e.g. `-p 8080:8000`. Then browse to that port.
 
 To update later: `docker compose pull && docker compose up -d`. To build from source instead, clone the repo and run `docker build -t media-pulse .`.
 
-Then open <http://127.0.0.1:8000/> and go to **Settings** to add your household members, services, API keys and `ntfy` topic. Settings take effect immediately and are saved in the data volume, so they survive restarts and rebuilds.
+Then open `http://<server-ip>:8000/` and go to **Settings** to add your household members, services, API keys and `ntfy` topic. Settings take effect immediately and are saved in the data volume, so they survive restarts and rebuilds.
 
 The named `media-pulse-data` volume holds the SQLite database at `/data/media-pulse.sqlite3`. If you use a bind mount instead, make the directory writable by container UID 10001. Back the volume up to keep your settings, sync cursors and activity history. `/health` reports process health; `/api/status` reports provider status.
 
@@ -59,8 +61,8 @@ Optional Compose variables, set in your shell or a `.env` file next to `compose.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `TZ` | `Europe/London` | Timezone used for the digest schedule. |
-| `MEDIA_PULSE_BIND` | `127.0.0.1` | Host address to publish on. Use `0.0.0.0` to reach it from your LAN. |
-| `MEDIA_PULSE_PORT` | `8000` | Host port. |
+| `MEDIA_PULSE_BIND` | `0.0.0.0` | Host address to publish on. Reachable from your LAN by default; use `127.0.0.1` to restrict it to the host machine. |
+| `MEDIA_PULSE_PORT` | `8000` | Host port to publish on. Change it if 8000 is taken. |
 
 ## Configuration reference
 
@@ -83,7 +85,7 @@ To pass any of these to Compose, add them under `environment:` in `compose.yaml`
 | `NTFY_TOKEN` | Optional ntfy access token. |
 | `QUIP_ENGINE_URL` | Optional webhook receiving `{"headline": "..."}` after ntfy succeeds. |
 
-Use private topic names and secure networks. The dashboard and API have **no authentication**, so Compose binds to loopback by default. Put an authenticated reverse proxy in front of it before exposing it beyond a trusted network. Credentials are only read server-side.
+Use private topic names and secure networks. The dashboard and API have **no authentication**, so it is published on your LAN by default. Keep it on a trusted network, never port-forward it to the internet, and put an authenticated reverse proxy in front of it if you need remote access. Set `MEDIA_PULSE_BIND=127.0.0.1` to restrict it to the host machine. Credentials are only read server-side.
 
 ## Household members
 

@@ -6,8 +6,9 @@ services:
     environment:
       TZ: ${TZ:-Europe/London}
     ports:
-      # Loopback by default because the app has no login. Set MEDIA_PULSE_BIND=0.0.0.0 to reach it from your LAN.
-      - "${MEDIA_PULSE_BIND:-127.0.0.1}:${MEDIA_PULSE_PORT:-8000}:8000"
+      # Reachable from your LAN by default. The app has no login, so don't port-forward it to the internet.
+      # Set MEDIA_PULSE_BIND=127.0.0.1 to restrict it to this machine.
+      - "${MEDIA_PULSE_BIND:-0.0.0.0}:${MEDIA_PULSE_PORT:-8000}:8000"
     volumes:
       - media-pulse-data:/data
     healthcheck:
