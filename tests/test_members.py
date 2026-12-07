@@ -241,7 +241,18 @@ def test_dashboard_pills_badges_and_escaping(client):
     assert 'data-member="Kid"' in page and "#00ff00" in page
     assert "&lt;script&gt;" in page and "<script>alert(1)</script>" not in page
     assert "&lt;b&gt;Tale" in page
-    assert "Not configured" in page
+    # Only the connected service (Hardcover, via the env token) is shown.
+    assert "Currently reading" in page and "Hardcover:" in page
+    for hidden in ("New comics", "Continue watching", "Recently watched", "Komga:", "Nuvio:"):
+        assert hidden not in page
+
+
+def test_dashboard_shows_only_connected_services(client):
+    client.post("/settings", data=form(client, komga_url="https://komga.test", komga_api_key="k"),
+                follow_redirects=False)
+    page = client.get("/").text
+    assert "New comics" in page and "On deck" in page and "Komga:" in page
+    assert "Nuvio:" not in page and "Recently watched" not in page
 
 
 def test_global_settings_save_keeps_blank_secrets(client):

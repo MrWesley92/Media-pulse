@@ -7,6 +7,9 @@ Media Pulse is a small, self-hosted service that pulls activity from three place
 - 📚 **[Hardcover](https://hardcover.app)**: books you're reading and books you finished this week
 - 🦸 **[Komga](https://komga.org)**: newly added comics (grouped by series) and your "On Deck" queue
 - 🎬 **[Nuvio](https://nuvio.tv)**: what you've watched and what you're partway through
+- 🎮 **[Steam](https://store.steampowered.com)**: games played recently and playtime per day
+
+The dashboard only shows the services you've connected, so you can use just one of them.
 
 Everything is cached locally in SQLite, so the dashboard loads instantly. Every Sunday at 19:00 (Europe/London by default) it sends a Markdown summary of the past seven days to your [ntfy](https://ntfy.sh) topic.
 
@@ -14,7 +17,7 @@ Everything is cached locally in SQLite, so the dashboard loads instantly. Every 
 
 - **Household members.** Add each person with their own colour, Hardcover token, Nuvio profile and optional Komga key. Filter the whole dashboard by person with one click, and see colour-coded badges on every card.
 - **Visual dashboard.** Covers and posters, progress bars, a stats summary and a this-week activity feed in a responsive dark layout.
-- **Sunday digest.** A push notification grouped by person: books finished, comics added, things watched.
+- **Sunday digest.** A push notification grouped by person: books finished, comics added, things watched, games played.
 - **Recommended next.** "Because Marc finished *Dune*…" suggestions from [TasteDive](https://tastedive.com) and [TMDB](https://www.themoviedb.org), with anything you've already read or watched filtered out. Optional, and works with either key alone.
 - **Configure in the browser.** Add service details on the Settings page instead of editing files. Saved secrets are masked and never shown again.
 - **Resilient syncing.** Polls every 15 minutes. A provider that is down or unconfigured is skipped without affecting the others, and Nuvio uses cursor-based delta pulls so events are never duplicated.
@@ -30,39 +33,65 @@ Python 3.12 · FastAPI · Uvicorn · httpx · APScheduler · aiosqlite · Jinja2
 
 ## Quick start
 
-1. Copy `.env.example` to `.env`. Never commit `.env`.
-2. Run `docker compose up -d --build`.
-3. Visit <http://127.0.0.1:8000/> and open **Settings** to configure services and notifications. The `/health` endpoint reports process health; `/api/status` exposes the same cached data and provider status as the dashboard.
+No configuration files are needed. Start the container, then enter your service details in the browser.
 
-The named `media-pulse-data` volume persists the SQLite database at `/data/media-pulse.sqlite3`. If replacing it with a bind mount, ensure the directory is writable by container UID 10001. Back up this volume to preserve cursors and activity.
+```bash
+docker compose up -d --build
+```
+
+Or without Compose:
+
+```bash
+docker build -t media-pulse .
+docker run -d --name media-pulse --restart unless-stopped -p 127.0.0.1:8000:8000 -v media-pulse-data:/data media-pulse
+```
+
+Then open <http://127.0.0.1:8000/> and go to **Settings** to add your household members, services, API keys and `ntfy` topic. Settings take effect immediately and are saved in the data volume, so they survive restarts and rebuilds.
+
+The named `media-pulse-data` volume holds the SQLite database at `/data/media-pulse.sqlite3`. If you use a bind mount instead, make the directory writable by container UID 10001. Back the volume up to keep your settings, sync cursors and activity history. `/health` reports process health; `/api/status` reports provider status.
+
+Optional Compose variables, set in your shell or a `.env` file next to `compose.yaml`:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TZ` | `Europe/London` | Timezone for the Sunday 19:00 digest. |
+| `MEDIA_PULSE_BIND` | `127.0.0.1` | Host address to publish on. Use `0.0.0.0` to reach it from your LAN. |
+| `MEDIA_PULSE_PORT` | `8000` | Host port. |
 
 ## Configuration reference
 
-All settings are optional except those needed for each integration. Partially configured providers are disabled. The dashboard starts without credentials and shows its provider status. Service and notification settings can be edited in the dashboard; changes persist in SQLite, take precedence over environment variables, and are applied without restarting. Empty password and token fields retain existing values; use the corresponding checkbox to remove a secret. Clearing a value in the form overrides an environment value, rather than reverting to it. Changing a provider's connection clears its cached snapshot and schedules a fresh poll; previously recorded activity remains in the database.
+Everything is configured on the Settings page; the environment variables below are optional and only useful for pre-seeding a headless or scripted install. Values saved in Settings take precedence over environment variables and apply without a restart. Empty password and token fields keep their stored value; tick the matching checkbox to remove a secret. Changing a provider's connection clears its cached snapshot and schedules a fresh poll; recorded activity is kept. Partially configured providers are skipped, and the dashboard shows only connected services.
 
-The database stores saved credentials **in plaintext**, so protect the database file, volume, and backups with appropriate filesystem permissions and encryption. The settings page never displays saved secrets. `TZ` and `DATABASE_PATH` remain environment-only settings.
+The database stores saved credentials **in plaintext**, so protect the data volume and its backups with appropriate permissions and encryption. The settings page never displays saved secrets.
+
+To pass any of these to Compose, add them under `environment:` in `compose.yaml`.
 
 | Variable | Description |
 | --- | --- |
 | `TZ` | IANA timezone for scheduling; defaults to `Europe/London`, including daylight-saving changes. |
 | `DATABASE_PATH` | SQLite file path; defaults to `/data/media-pulse.sqlite3`. |
-| `HARDCOVER_TOKEN`, `NUVIO_PROFILE_ID` | Only used to seed the default **Household** member on first start (when no members exist). Afterwards, manage tokens and profile IDs per member in **Settings → Household Members**. |
+| `HARDCOVER_TOKEN`, `NUVIO_PROFILE_ID` | Only used to seed the default **Household** member on first start (when no members exist). Afterwards, manage tokens and profile IDs per member in **Settings ? Household Members**. |
+| `STEAM_API_KEY` | Steam Web API key from <https://steamcommunity.com/dev/apikey>. Each member also needs a 17-digit SteamID64. |
 | `KOMGA_URL`, `KOMGA_API_KEY` | Komga base URL and the shared API key. |
 | `NUVIO_EMAIL`, `NUVIO_PASSWORD`, `NUVIO_API_KEY` | Shared Nuvio credentials and public publishable API key. Obtain the public key from [Nuvio's API documentation](https://nuvio.tv/docs/server-api). Never use a service-role key. |
-| `TASTEDIVE_API_KEY`, `TMDB_API_KEY` | Optional keys for the "Recommended next" dashboard section (also editable in Settings). Either one alone works: TMDB covers movies and shows only; TasteDive also covers books. |
+| `TASTEDIVE_API_KEY`, `TMDB_API_KEY` | Optional keys for the "Recommended next" section. Either one alone works: TMDB covers movies and shows only; TasteDive also covers books. |
 | `NTFY_URL` | Full ntfy topic URL, e.g. `https://ntfy.example.com/my-private-topic`. An empty value disables the notification. |
 | `NTFY_TOKEN` | Optional ntfy access token. |
 | `QUIP_ENGINE_URL` | Optional webhook receiving `{"headline": "..."}` after ntfy succeeds. |
 
-Use private topic names and secure networks. The dashboard and API have **no authentication**; Compose binds to loopback by default. Protect them with an authenticated reverse proxy before exposing them elsewhere. Credentials are only read server-side.
+Use private topic names and secure networks. The dashboard and API have **no authentication**, so Compose binds to loopback by default. Put an authenticated reverse proxy in front of it before exposing it beyond a trusted network. Credentials are only read server-side.
 
 ## Household members
 
-Members (name, color, Hardcover token, Nuvio profile ID, optional Komga API key) are managed in **Settings → Household Members** and stored in SQLite. Hardcover tokens and Nuvio profile IDs are per member; Nuvio signs in once with the shared account and syncs each member's profile with its own delta cursor (`nuvio_history_<profile>`, `nuvio_progress_<profile>`), so Nuvio profile IDs must be unique. Saved tokens are shown masked; leave a field blank to keep it or tick its checkbox to remove it. Renaming a member keeps their history; deleting one deletes their cached data and activity.
+Members (name, color, Hardcover token, Nuvio profile ID, optional Komga API key, optional Steam ID) are managed in **Settings → Household Members** and stored in SQLite. Hardcover tokens and Nuvio profile IDs are per member; Nuvio signs in once with the shared account and syncs each member's profile with its own delta cursor (`nuvio_history_<profile>`, `nuvio_progress_<profile>`), so Nuvio profile IDs must be unique. Saved tokens are shown masked; leave a field blank to keep it or tick its checkbox to remove it. Renaming a member keeps their history; deleting one deletes their cached data and activity.
 
 Komga's "recently added" feed is shared and labelled **Household** (uses the global API key); a member's own Komga key, if set, adds their personal On Deck. Items on both lists can appear twice. The dashboard has filter pills (client-side) and member badges; the Sunday digest is grouped per member.
 
 ## How syncing works
+
+- **Recommended next** picks up to three recent finished or watched items from the past seven days (optionally for one member) as seeds, asks TasteDive and/or TMDB for similar titles, and drops anything that member has already read or watched, plus anything in the shared Komga library. Results are cached for 24 hours per seed. The same data is available at `GET /api/discover?member=<name>&medium=all|book|movie|show`. The "already read" check only covers Hardcover's current and last-seven-days books, so older reads can still be suggested.
+
+- Steam only reports lifetime and last-two-weeks playtime, so daily "played" activity is derived from the change between polls. The first sync only records a baseline (no activity appears for it), and playtime shows up after the game closes. A member's Steam *game details* must be public, otherwise Steam returns nothing. Cover art is loaded in your browser from Steam's CDN. Only SteamID64 values are accepted; look yours up at <https://steamid.io>.
 
 - Hardcover finished reads are recorded by read ID and finish date. If a finished book has no dated reads, its `updated_at` is used as an approximation. Date-only finishes are interpreted as midnight UTC.
 - Komga's latest books are grouped by series when their creation timestamps fall in the past seven days. On-deck items are displayed separately. This tracks additions, not comic reading history.
@@ -73,4 +102,4 @@ Komga's "recently added" feed is shared and labelled **Household** (uses the glo
 
 ## Local development
 
-Python 3.12 or newer is required. Install with `pip install -e ".[test]"`, copy `.env.example` to `.env`, set `DATABASE_PATH` to a writable local file, then run `uvicorn app.main:app --reload`. Run `pytest` for the mocked provider and digest tests. Do not run reload or multiple workers in production because each process starts its own scheduler.
+Python 3.12 or newer is required. Install with `pip install -e ".[test]"`, set `DATABASE_PATH` to a writable local file (for example `./data/media-pulse.sqlite3`), then run `uvicorn app.main:app --reload`. Run `pytest` for the mocked provider and digest tests. Do not run reload or multiple workers in production because each process starts its own scheduler.

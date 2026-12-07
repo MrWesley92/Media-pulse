@@ -39,7 +39,8 @@ button.danger{background:#b91c1c;margin:0;padding:6px 12px}
       <div class="links">
         Hardcover: {% if m.has_hardcover %}linked ({{ m.hardcover }}){% else %}—{% endif %} ·
         Nuvio: {% if m.nuvio %}profile {{ m.nuvio }}{% else %}—{% endif %} ·
-        Komga: {% if m.has_komga %}key set ({{ m.komga }}){% else %}shared key{% endif %}
+        Komga: {% if m.has_komga %}key set ({{ m.komga }}){% else %}shared key{% endif %} ?
+        Steam: {% if m.steam %}{{ m.steam }}{% else %}?{% endif %}
       </div>
     </div>
     <div class="actions">
@@ -70,6 +71,9 @@ button.danger{background:#b91c1c;margin:0;padding:6px 12px}
   <input type="password" id="komga_api_key" name="komga_api_key" autocomplete="off"
          placeholder="{% if editing and editing.has_komga %}{{ editing.komga }} (leave blank to keep){% endif %}">
   {% if editing and editing.has_komga %}<label class="check"><input type="checkbox" name="clear_komga_api_key"> Remove key</label>{% endif %}
+  <label for="steam_id">Steam ID (17-digit SteamID64, optional)</label>
+  <input type="text" id="steam_id" name="steam_id" inputmode="numeric" pattern="\d{17}" value="{{ editing.steam if editing and editing.steam else '' }}">
+  <div class="hint">Find it at steamid.io. Game details must be public on their Steam profile.</div>
   <button type="submit">{% if editing %}Save changes{% else %}Add member{% endif %}</button>
   {% if editing %} <a href="/settings#members">Cancel</a>{% endif %}
 </form>
@@ -90,6 +94,9 @@ button.danger{background:#b91c1c;margin:0;padding:6px 12px}
   <label for="nuvio_api_key">Nuvio API key</label>
   <input type="password" id="nuvio_api_key" name="nuvio_api_key" autocomplete="off" placeholder="{% if secrets_set.nuvio_api_key %}Saved (leave blank to keep){% endif %}">
   <label class="check"><input type="checkbox" name="clear_nuvio_api_key"> Remove</label>
+  <label for="steam_api_key">Steam Web API key</label>
+  <input type="password" id="steam_api_key" name="steam_api_key" autocomplete="off" placeholder="{% if secrets_set.steam_api_key %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_steam_api_key"> Remove</label>
   <label for="ntfy_url">ntfy URL</label>
   <input type="url" id="ntfy_url" name="ntfy_url" value="{{ values.ntfy_url }}">
   <label for="ntfy_token">ntfy token</label>

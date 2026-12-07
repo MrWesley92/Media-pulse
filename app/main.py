@@ -25,6 +25,7 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 PROFILE_RE = re.compile(r"^\d{1,9}$")
+STEAM_ID_RE = re.compile(r"^\d{17}$")
 MAX_MEMBERS = 20
 MAX_FORM_BYTES = 16 * 1024
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
@@ -32,6 +33,7 @@ URL_FIELDS = ("komga_url", "ntfy_url", "quip_engine_url")
 GROUPS = {
     "komga": ("komga_url", "komga_api_key"),
     "nuvio": ("nuvio_email", "nuvio_password", "nuvio_api_key"),
+    "steam": ("steam_api_key",),
 }
 
 
@@ -137,7 +139,7 @@ async def dashboard_context(request: Request) -> dict:
     def tag(item: dict, member: str) -> dict:
         return {**item, "member": label(member), "member_color": colors.get(member, SHARED_COLOR)}
 
-    reading, finished, on_deck, history, progress = [], [], [], [], []
+    reading, finished, on_deck, history, progress, games = [], [], [], [], [], []
     series: dict[str, list[dict]] = {}
     synced: dict[str, str] = {}
     shared_present = False
@@ -153,9 +155,12 @@ async def dashboard_context(request: Request) -> dict:
                 on_deck += [tag(i, member) for i in data.get("on_deck", [])]
                 for name, items in data.get("new_by_series", {}).items():
                     series.setdefault(name, []).extend(tag(i, member) for i in items)
+            elif provider == "steam":
+                games += [tag(i, member) for i in data.get("games", [])]
             elif provider == "nuvio":
                 history += [tag(i, member) for i in data.get("history", [])[:10]]
                 progress += [tag(i, member) for i in data.get("progress", [])[:10]]
+    games.sort(key=lambda g: g.get("playtime_2weeks", 0), reverse=True)
     history.sort(key=lambda i: i.get("watched_at") or "", reverse=True)
     progress.sort(key=lambda i: i.get("watched_at") or "", reverse=True)
     pills = [{"name": m.name, "color": m.color} for m in members]
@@ -164,7 +169,7 @@ async def dashboard_context(request: Request) -> dict:
     events = [{**e.model_dump(mode="json"), "member": label(e.member)} for e in digest.events]
     return {
         "request": request, "pills": pills, "reading": reading, "finished": finished, "on_deck": on_deck,
-        "series": sorted(series.items()), "history": history, "progress": progress, "events": events,
+        "series": sorted(series.items()), "history": history, "progress": progress, "games": games, "events": events,
         "status": service.status, "synced": synced,
         "discover_enabled": bool(service.settings.tastedive_api_key.get_secret_value()
                                  or service.settings.tmdb_api_key.get_secret_value()),
@@ -205,7 +210,7 @@ async def settings_context(request: Request, edit: int | None = None, **extra) -
     editing = next((m for m in members if m.id == edit), None)
     rows = [{"id": m.id, "name": m.name, "color": m.color,
              "hardcover": mask(m.hardcover_token) or None, "nuvio": m.nuvio_profile_id,
-             "komga": mask(m.komga_api_key) or None,
+             "komga": mask(m.komga_api_key) or None, "steam": m.steam_id,
              "has_hardcover": bool(m.hardcover_token), "has_komga": bool(m.komga_api_key)} for m in members]
     values = {f: getattr(settings, f) for f in SERVICE_FIELDS}
     secrets_set = {f: bool(values[f].get_secret_value()) for f in SECRET_FIELDS}
@@ -274,6 +279,9 @@ async def save_member(request: Request):
         return await fail("Color must be a hex value like #3b82f6.", member_id)
     if profile and not PROFILE_RE.match(profile):
         return await fail("Nuvio profile ID must be a number.", member_id)
+    steam_id = form.get("steam_id", "").strip()
+    if steam_id and not STEAM_ID_RE.match(steam_id):
+        return await fail("Steam ID must be the 17-digit SteamID64 (not the profile name).", member_id)
     if member_id is None and len(await db.get_members()) >= MAX_MEMBERS:
         return await fail(f"At most {MAX_MEMBERS} members are supported.", None)
 
@@ -286,7 +294,8 @@ async def save_member(request: Request):
         return value or None
 
     member = Member(id=member_id, name=name, color=color.lower(), hardcover_token=secret("hardcover_token"),
-                    nuvio_profile_id=profile or None, komga_api_key=secret("komga_api_key"))
+                    nuvio_profile_id=profile or None, komga_api_key=secret("komga_api_key"),
+                    steam_id=steam_id or None)
     try:
         await db.upsert_member(member)
     except MemberConflict as exc:

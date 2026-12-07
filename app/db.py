@@ -19,10 +19,10 @@ async def _columns(db: aiosqlite.Connection, table: str) -> set[str]:
 
 def _member(row) -> Member:
     return Member(id=row[0], name=row[1], color=row[2], hardcover_token=row[3] or None,
-                  nuvio_profile_id=row[4] or None, komga_api_key=row[5] or None)
+                  nuvio_profile_id=row[4] or None, komga_api_key=row[5] or None, steam_id=row[6] or None)
 
 
-MEMBER_COLUMNS = "id, name, color, hardcover_token, nuvio_profile_id, komga_api_key"
+MEMBER_COLUMNS = "id, name, color, hardcover_token, nuvio_profile_id, komga_api_key, steam_id"
 
 
 class Database:
@@ -45,11 +45,14 @@ class Database:
                     color TEXT NOT NULL,
                     hardcover_token TEXT,
                     nuvio_profile_id TEXT,
-                    komga_api_key TEXT
+                    komga_api_key TEXT,
+                    steam_id TEXT
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS members_nuvio_profile
                     ON members(nuvio_profile_id) WHERE nuvio_profile_id IS NOT NULL;
             """)
+            if "steam_id" not in await _columns(db, "members"):
+                await db.execute("ALTER TABLE members ADD COLUMN steam_id TEXT")
             snapshot_columns = await _columns(db, "snapshots")
             if snapshot_columns and "member" not in snapshot_columns:
                 # Snapshots are only a cache; the next poll rebuilds them per member.
@@ -175,8 +178,8 @@ class Database:
             )
             for event in result.events:
                 await db.execute(
-                    "INSERT OR IGNORE INTO weekly_events (key, member, provider, kind, timestamp, title, detail) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO weekly_events (key, member, provider, kind, timestamp, title, detail) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key, member) DO UPDATE SET detail=excluded.detail",
                     (event.key, event.member or result.member, event.provider, event.kind,
                      event.timestamp.astimezone(UTC).isoformat(), event.title, event.detail),
                 )
@@ -225,6 +228,7 @@ class Database:
         """
         name = member.name.strip()
         profile = member.nuvio_profile_id or None
+        steam = member.steam_id or None
         async with aiosqlite.connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             existing = None
@@ -250,25 +254,26 @@ class Database:
             komga = resolve(member.komga_api_key, existing.komga_api_key if existing else None)
             if existing is None:
                 cursor = await db.execute(
-                    "INSERT INTO members (name, color, hardcover_token, nuvio_profile_id, komga_api_key) "
-                    "VALUES (?, ?, ?, ?, ?)", (name, member.color, hardcover, profile, komga))
+                    "INSERT INTO members (name, color, hardcover_token, nuvio_profile_id, komga_api_key, steam_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (name, member.color, hardcover, profile, komga, steam))
                 member_id = cursor.lastrowid
             else:
                 member_id = existing.id
                 await db.execute(
-                    "UPDATE members SET name=?, color=?, hardcover_token=?, nuvio_profile_id=?, komga_api_key=? "
-                    "WHERE id=?", (name, member.color, hardcover, profile, komga, member_id))
+                    "UPDATE members SET name=?, color=?, hardcover_token=?, nuvio_profile_id=?, komga_api_key=?, "
+                    "steam_id=? WHERE id=?", (name, member.color, hardcover, profile, komga, steam, member_id))
                 if existing.name != name:
                     await db.execute("UPDATE snapshots SET member=? WHERE member=?", (name, existing.name))
                     await db.execute("UPDATE weekly_events SET member=? WHERE member=?", (name, existing.name))
                 for provider, changed in (("hardcover", hardcover != existing.hardcover_token),
                                           ("nuvio", profile != existing.nuvio_profile_id),
-                                          ("komga", komga != existing.komga_api_key)):
+                                          ("komga", komga != existing.komga_api_key),
+                                          ("steam", steam != existing.steam_id)):
                     if changed:
                         await db.execute("DELETE FROM snapshots WHERE provider = ? AND member = ?", (provider, name))
             await db.commit()
         return Member(id=member_id, name=name, color=member.color, hardcover_token=hardcover,
-                      nuvio_profile_id=profile, komga_api_key=komga)
+                      nuvio_profile_id=profile, komga_api_key=komga, steam_id=steam)
 
     async def delete_member(self, member_id: int) -> bool:
         """Delete a member together with their cached snapshots, activity and sync cursors."""

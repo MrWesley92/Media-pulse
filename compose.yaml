@@ -1,12 +1,21 @@
 services:
   media-pulse:
     build: .
+    container_name: media-pulse
     restart: unless-stopped
-    env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/London}
     ports:
-      - "127.0.0.1:8000:8000"
+      # Loopback by default because the app has no login. Set MEDIA_PULSE_BIND=0.0.0.0 to reach it from your LAN.
+      - "${MEDIA_PULSE_BIND:-127.0.0.1}:${MEDIA_PULSE_PORT:-8000}:8000"
     volumes:
       - media-pulse-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
   media-pulse-data:

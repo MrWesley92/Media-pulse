@@ -41,8 +41,10 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
 <header><h1>Media Pulse</h1><a href="/settings">Settings</a></header>
 <main>
 <div class="status">
-{% for name, s in status.items() %}
-  <span>{{ name|capitalize }}: {% if not s.enabled %}Not configured{% elif s.error %}<span class="err">{{ s.error }}</span>{% else %}OK{% endif %}{% if synced.get(name) %} · {{ synced[name]|fmt_date }}{% endif %}</span>{% if not loop.last %} &nbsp;|&nbsp; {% endif %}
+{% set active = status.values()|selectattr("enabled")|list %}
+{% if not active %}<span>No services connected yet. <a href="/settings">Add one in Settings</a> to get started.</span>{% endif %}
+{% for name, s in status.items() if s.enabled %}
+  <span>{{ name|capitalize }}: {% if s.error %}<span class="err">{{ s.error }}</span>{% else %}OK{% endif %}{% if synced.get(name) %} · {{ synced[name]|fmt_date }}{% endif %}</span>{% if not loop.last %} &nbsp;|&nbsp; {% endif %}
 {% endfor %}
 </div>
 
@@ -54,11 +56,20 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
 </div>
 
 <div class="stats">
+  {% if status.hardcover.enabled %}
   <div class="stat"><b id="s-reading">0</b><span>Reading</span></div>
   <div class="stat"><b id="s-finished">0</b><span>Finished (7d)</span></div>
+  {% endif %}
+  {% if status.komga.enabled %}
   <div class="stat"><b id="s-comic">0</b><span>New comics</span></div>
   <div class="stat"><b id="s-deck">0</b><span>On deck</span></div>
+  {% endif %}
+  {% if status.steam.enabled %}
+  <div class="stat"><b id="s-played">0</b><span>Games played (7d)</span></div>
+  {% endif %}
+  {% if status.nuvio.enabled %}
   <div class="stat"><b id="s-watched">0</b><span>Watched (7d)</span></div>
+  {% endif %}
 </div>
 
 {% macro badge(item) %}<span class="badge" style="background:{{ item.member_color|safe_color }}">{{ item.member }}</span>{% endmacro %}
@@ -72,6 +83,7 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" id="discover-note">{% if discover_enabled %}Loading…{% else %}Add a TasteDive or TMDB API key in <a href="/settings">Settings</a> to see recommendations.{% endif %}</div>
   </section>
 
+  {% if status.hardcover.enabled %}
   <section class="group">
     <h2>Currently reading</h2>
     <div class="grid">
@@ -85,7 +97,9 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" data-empty="reading" {% if reading %}hidden{% endif %}>Nothing in progress.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 
+  {% if status.hardcover.enabled %}
   <section class="group">
     <h2>Finished this week</h2>
     <div class="grid">
@@ -97,7 +111,9 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" {% if finished %}hidden{% endif %}>No books finished this week.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 
+  {% if status.komga.enabled %}
   <section class="group">
     <h2>New comics</h2>
     {% for name, items in series %}
@@ -111,7 +127,9 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" {% if series %}hidden{% endif %}>No new comics.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 
+  {% if status.komga.enabled %}
   <section class="group">
     <h2>On deck</h2>
     <div class="grid">
@@ -123,7 +141,23 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" {% if on_deck %}hidden{% endif %}>Nothing on deck.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 
+  {% if status.steam.enabled %}
+  <section class="group">
+    <h2>Recently played</h2>
+    <div class="grid">
+    {% for g in games %}
+      <div class="tile" data-member="{{ g.member }}" data-kind="game"><div class="cover"><img src="{{ g.cover_url|safe_cover_url }}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback="{{ g.fallback_cover_url|safe_cover_url }}" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=this.dataset.fallback}"></div>
+        <div class="meta"><b>{{ g.title }}</b><small>{{ '%.1f'|format(g.playtime_2weeks / 60) }} h in the last 2 weeks</small><div>{{ badge(g) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" {% if games %}hidden{% endif %}>No games played in the last two weeks (or the Steam profile's game details are private).</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+  {% endif %}
+
+  {% if status.nuvio.enabled %}
   <section class="group">
     <h2>Continue watching</h2>
     <div class="grid">
@@ -137,7 +171,9 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" {% if progress %}hidden{% endif %}>Nothing in progress.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 
+  {% if status.nuvio.enabled %}
   <section class="group">
     <h2>Recently watched</h2>
     <div class="grid">
@@ -150,6 +186,7 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     <div class="empty" {% if history %}hidden{% endif %}>Nothing watched yet.</div>
     <div class="filter-empty" hidden>No items for this member.</div>
   </section>
+  {% endif %}
 </div>
 
 <aside>
@@ -173,13 +210,14 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
   var items = document.querySelectorAll('[data-member]');
   function apply(member) {
     pills.forEach(function (p) { p.setAttribute('aria-pressed', String(p.dataset.filter === member)); });
-    var counts = {reading: 0, finished: 0, comic: 0, deck: 0, watched: 0};
+    var counts = {reading: 0, finished: 0, comic: 0, deck: 0, watched: 0, played: 0};
+    var fromActivity = {finished: 1, watched: 1, played: 1};
     items.forEach(function (el) {
       var show = !member || el.dataset.member === member;
       el.hidden = !show;
-      if (show && el.dataset.kind in counts) counts[el.dataset.kind]++;
+      if (show && el.dataset.kind in counts && (el.tagName === 'LI') === (el.dataset.kind in fromActivity)) counts[el.dataset.kind]++;
     });
-    Object.keys(counts).forEach(function (k) { document.getElementById('s-' + k).textContent = counts[k]; });
+    Object.keys(counts).forEach(function (k) { var s = document.getElementById('s-' + k); if (s) s.textContent = counts[k]; });
     document.querySelectorAll('.group, aside .panel').forEach(function (group) {
       var all = group.querySelectorAll('[data-member]');
       var visible = Array.prototype.some.call(all, function (el) { return !el.hidden; });

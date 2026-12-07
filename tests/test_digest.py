@@ -81,7 +81,7 @@ def test_dashboard_startup_and_escaping(tmp_path, monkeypatch):
         response = client.get("/")
         assert response.status_code == 200
         assert "Media Pulse" in response.text
-        assert "Not configured" in response.text
+        assert "No services connected yet" in response.text
         assert "&lt;script&gt;" in response.text
         assert "<script>alert(1)</script>" not in response.text
         assert client.get("/api/status").status_code == 200

@@ -23,6 +23,7 @@ class Member(BaseModel):
     hardcover_token: str | None = Field(default=None, repr=False)
     nuvio_profile_id: str | None = None
     komga_api_key: str | None = Field(default=None, repr=False)
+    steam_id: str | None = None
 
 
 class Book(BaseModel):
@@ -47,6 +48,17 @@ class Comic(BaseModel):
     member_color: str = ""
 
 
+class Game(BaseModel):
+    id: str
+    title: str
+    playtime_2weeks: int = 0
+    playtime_forever: int = 0
+    cover_url: str | None = None
+    fallback_cover_url: str | None = None
+    member: str = ""
+    member_color: str = ""
+
+
 class WatchItem(BaseModel):
     id: str
     title: str
@@ -62,7 +74,7 @@ class WatchItem(BaseModel):
 
 class WeeklyEvent(BaseModel):
     key: str
-    provider: Literal["hardcover", "komga", "nuvio"]
+    provider: Literal["hardcover", "komga", "nuvio", "steam"]
     kind: str
     timestamp: datetime
     title: str

@@ -12,7 +12,7 @@ from app.config import Settings
 from app.db import Database
 from app.models import Member, ProviderResult
 from app.notifier import send_digest
-from app.providers import hardcover, komga, nuvio
+from app.providers import hardcover, komga, nuvio, steam
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ class Service:
             ("hardcover", any(m.hardcover_token for m in members)),
             ("komga", bool(settings.komga_url) and komga_keys),
             ("nuvio", settings.nuvio_enabled and any(m.nuvio_profile_id is not None for m in members)),
+            ("steam", bool(settings.steam_api_key.get_secret_value()) and any(m.steam_id for m in members)),
         )}
 
     async def reload_members(self) -> None:
@@ -58,6 +59,8 @@ class Service:
             await self._sync("komga", lambda: komga.fetch_all(
                 self.client, settings.komga_url, settings.komga_api_key.get_secret_value(), members))
             await self._sync("nuvio", lambda: nuvio.fetch_members(self.client, settings, self.db, members))
+            await self._sync("steam", lambda: steam.fetch_members(
+                self.client, settings.steam_api_key.get_secret_value(), self.db, members))
 
     async def digest(self) -> None:
         if not self.settings.ntfy_url:

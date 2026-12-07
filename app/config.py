@@ -9,10 +9,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # fields only seed the default member on first startup.
 SERVICE_FIELDS = (
     "komga_url", "komga_api_key", "nuvio_email", "nuvio_password",
-    "nuvio_api_key", "ntfy_url", "ntfy_token", "quip_engine_url", "tastedive_api_key", "tmdb_api_key",
+    "nuvio_api_key", "ntfy_url", "ntfy_token", "quip_engine_url", "tastedive_api_key", "tmdb_api_key", "steam_api_key",
 )
 SECRET_FIELDS = frozenset(("komga_api_key", "nuvio_password", "nuvio_api_key", "ntfy_token",
-                           "tastedive_api_key", "tmdb_api_key"))
+                           "tastedive_api_key", "tmdb_api_key", "steam_api_key"))
 
 
 class Settings(BaseSettings):
@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     quip_engine_url: str = ""
     tastedive_api_key: SecretStr = SecretStr("")
     tmdb_api_key: SecretStr = SecretStr("")
+    steam_api_key: SecretStr = SecretStr("")
     @field_validator("tz")
     @classmethod
     def valid_timezone(cls, value: str) -> str:
