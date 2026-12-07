@@ -271,6 +271,9 @@ class Database:
                                           ("steam", steam != existing.steam_id)):
                     if changed:
                         await db.execute("DELETE FROM snapshots WHERE provider = ? AND member = ?", (provider, name))
+                        if provider == "hardcover":
+                            await db.execute("DELETE FROM discovery_cache WHERE key LIKE ?",
+                                             (f"hardcover-discover:{member_id}:%",))
             await db.commit()
         return Member(id=member_id, name=name, color=member.color, hardcover_token=hardcover,
                       nuvio_profile_id=profile, komga_api_key=komga, steam_id=steam)
@@ -287,6 +290,7 @@ class Database:
             await db.execute("DELETE FROM members WHERE id = ?", (member_id,))
             await db.execute("DELETE FROM snapshots WHERE member = ?", (member.name,))
             await db.execute("DELETE FROM weekly_events WHERE member = ?", (member.name,))
+            await db.execute("DELETE FROM discovery_cache WHERE key LIKE ?", (f"hardcover-discover:{member_id}:%",))
             if member.nuvio_profile_id:
                 await db.executemany("DELETE FROM cursors WHERE name = ?",
                                      [(f"nuvio_history_{member.nuvio_profile_id}",),

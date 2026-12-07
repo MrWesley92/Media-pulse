@@ -7,7 +7,7 @@ import pytest
 from app.config import Settings
 from app.db import Database
 from app.models import Member, ProviderResult, WeeklyEvent, normalize_title
-from app.providers import discover
+from app.providers import discover, hardcover
 
 
 @pytest.fixture
@@ -154,6 +154,98 @@ async def test_fallback_with_only_tastedive_and_no_keys(db):
     assert {r.source_api for r in td} == {"tastedive"} and none == []
 
 
+async def test_hardcover_full_history_ranking_filtering_and_cache(db, monkeypatch):
+    monkeypatch.setattr(hardcover, "HISTORY_PAGE_SIZE", 2)
+    await db.upsert_member(Member(name="Marc", color="#aa0000", hardcover_token="first-token"))
+    await db.upsert_member(Member(name="Partner", color="#00aa00", hardcover_token="second-token"))
+    await db.save_result("hardcover", ProviderResult(member="Marc", snapshot={
+        "currently_reading": [{"title": "Current Book"}], "recent_finishes": []}))
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append((request.headers["authorization"], body))
+        token = request.headers["authorization"]
+        if "me {" in body["query"]:
+            return httpx.Response(200, json={"data": {"me": [{"id": 42 if token.endswith("first-token") else 43}]}})
+        if "DiscoverReadBooks" in body["query"]:
+            assert body["variables"]["user"] == (42 if token.endswith("first-token") else 43)
+            rows = [
+                {"book": {"id": 1, "title": "Old Read", "cached_similar_book_ids": [10, 11, 3]}},
+                {"book": {"id": 2, "title": "Another Read", "cached_similar_book_ids": [11, 12]}},
+                {"book": {"id": 3, "title": "Older Read", "cached_similar_book_ids": [11, 13]}},
+            ] if token.endswith("first-token") else []
+            offset = body["variables"]["offset"]
+            return httpx.Response(200, json={"data": {"user_books": rows[offset:offset + 2]}})
+        if "DiscoverSimilarBooks" in body["query"]:
+            assert body["variables"]["ids"] == [11, 10, 12, 13]
+            return httpx.Response(200, json={"data": {"books": [
+                {"id": 10, "title": "Old Read", "description": "", "image": None},
+                {"id": 11, "title": "Shared Favorite", "description": "A story",
+                 "image": {"url": "https://images.example.test/book.jpg"}},
+                {"id": 12, "title": "Current Book", "description": "", "image": None},
+                {"id": 13, "title": "New Book", "description": "", "image": None},
+            ]}})
+        raise AssertionError(body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await discover.recommendations(client, settings(), db, "Marc", "book")
+        count = len(calls)
+        again = await discover.recommendations(client, settings(), db, "Marc", "book")
+        partner = await discover.recommendations(client, settings(), db, "Partner", "book")
+        movies = await discover.recommendations(client, settings(), db, "Marc", "movie")
+    assert [r.title for r in result] == ["Shared Favorite", "New Book"]
+    assert result == again and len(calls) == count + 2
+    assert result[0].source_api == "hardcover" and result[0].seed_title == "Old Read"
+    assert result[0].poster_url == "https://images.example.test/book.jpg"
+    assert partner == movies == []
+    assert [body["variables"]["offset"] for _, body in calls if "DiscoverReadBooks" in body["query"]
+            and body["variables"]["user"] == 42] == [0, 2]
+
+
+async def test_hardcover_discovery_failure_keeps_other_sources(db, caplog):
+    await seed_db(db)
+    marc = next(m for m in await db.get_members() if m.name == "Marc")
+    await db.upsert_member(Member(id=marc.id, name="Marc", color="#aa0000", hardcover_token="private-token"))
+
+    def handler(request):
+        if request.url.host == "api.hardcover.app":
+            return httpx.Response(200, json={"errors": [{"message": "private-token"}]})
+        return make_handler([])(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await discover.recommendations(client, settings(tastedive_api_key="tdkey"), db, "Marc")
+    assert result and all(r.source_api == "tastedive" for r in result)
+    assert "Hardcover discovery failed" in caplog.text and "private-token" not in caplog.text
+
+
+async def test_hardcover_cache_removed_when_member_changes_token_or_is_deleted(db):
+    member = await db.upsert_member(Member(name="Reader", hardcover_token="first"))
+    key = f"hardcover-discover:{member.id}:test"
+    await db.cache_set(key, [{"read_titles": ["Private"]}])
+    await db.upsert_member(Member(id=member.id, name=member.name, hardcover_token="second"))
+    assert await db.cache_get(key, timedelta(days=1)) is None
+    await db.cache_set(key, [{"read_titles": ["Private"]}])
+    await db.delete_member(member.id)
+    assert await db.cache_get(key, timedelta(days=1)) is None
+
+
+async def test_recommendations_interleave_media(db, monkeypatch):
+    await seed_db(db)
+    marc = next(m for m in await db.get_members() if m.name == "Marc")
+    await db.upsert_member(Member(id=marc.id, name="Marc", color=marc.color, hardcover_token="token"))
+
+    async def books(client, token):
+        return [{"read_titles": ["Old Book"], "items": [
+            {"title": "Book One", "medium": "book", "seed_title": "Old Book"},
+            {"title": "Book Two", "medium": "book", "seed_title": "Old Book"}]}]
+
+    monkeypatch.setattr(hardcover, "discover_books", books)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler([]))) as client:
+        result = await discover.recommendations(client, settings(tmdb_api_key="tmkey"), db, "Marc")
+    assert [r.medium for r in result[:2]] == ["book", "show"]
+
+
 async def test_failing_source_does_not_hide_the_other(db, caplog):
     await seed_db(db)
 
@@ -184,4 +276,34 @@ def test_api_endpoint(tmp_path, monkeypatch):
         assert app.state.service.settings.tmdb_api_key.get_secret_value() == "tmkey"
         assert "tmkey" not in client.get("/settings").text
         assert "Recommended next" in client.get("/").text
+    get_settings.cache_clear()
+
+
+def test_dashboard_and_api_with_hardcover_only(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    from app.main import app
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "hardcover.sqlite3"))
+    monkeypatch.setenv("HARDCOVER_TOKEN", "token")
+    monkeypatch.delenv("TASTEDIVE_API_KEY", raising=False)
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    get_settings.cache_clear()
+
+    async def books(client, token):
+        return [{"read_titles": ["Older Book"], "items": [
+            {"title": "New Book", "medium": "book", "seed_title": "Older Book"}]}]
+
+    async def no_poll(client, members):
+        return [], []
+
+    monkeypatch.setattr(hardcover, "discover_books", books)
+    monkeypatch.setattr(hardcover, "fetch_members", no_poll)
+    with TestClient(app) as client:
+        page = client.get("/").text
+        assert '<section id="discover" >' in page
+        assert "discover-grid" in page and "scroll horizontally" in page
+        result = client.get("/api/discover?medium=book").json()
+        assert [(item["title"], item["source_api"]) for item in result] == [("New Book", "hardcover")]
     get_settings.cache_clear()

@@ -172,7 +172,8 @@ async def dashboard_context(request: Request) -> dict:
         "request": request, "pills": pills, "reading": reading, "finished": finished, "on_deck": on_deck,
         "series": sorted(series.items()), "history": history, "progress": progress, "games": games, "events": events,
         "status": service.status, "synced": synced,
-        "discover_enabled": bool(service.settings.tastedive_api_key.get_secret_value()
+        "discover_enabled": bool(any(m.hardcover_token for m in members)
+                                 or service.settings.tastedive_api_key.get_secret_value()
                                  or service.settings.tmdb_api_key.get_secret_value()),
     }
 

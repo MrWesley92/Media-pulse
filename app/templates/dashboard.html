@@ -35,6 +35,9 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
 .activity li:last-child{border:0}.empty,.filter-empty{color:var(--muted);font-size:14px}
 .status{color:var(--muted);font-size:13px;margin-bottom:18px}.err{color:#f87171}
 .series{margin-bottom:14px}.series h3{font-size:14px;margin:8px 0}
+.discover-grid{display:grid;grid-auto-flow:column;grid-auto-columns:150px;gap:12px;overflow-x:auto;overscroll-behavior-inline:contain;padding-bottom:8px}
+.discover-grid .cover{height:150px;aspect-ratio:auto}
+.discover-grid .meta small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 </style>
 </head>
 <body>
@@ -79,8 +82,8 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
 <div>
   <section id="discover" {% if not discover_enabled %}data-disabled="1"{% endif %}>
     <h2>Recommended next</h2>
-    <div class="grid" id="discover-grid"></div>
-    <div class="empty" id="discover-note">{% if discover_enabled %}Loading…{% else %}Add a TasteDive or TMDB API key in <a href="/settings">Settings</a> to see recommendations.{% endif %}</div>
+    <div class="discover-grid" id="discover-grid" tabindex="0" aria-label="Recommendations, scroll horizontally"></div>
+    <div class="empty" id="discover-note">{% if discover_enabled %}Loading…{% else %}Connect Hardcover or add a TasteDive or TMDB API key in <a href="/settings">Settings</a> to see recommendations.{% endif %}</div>
   </section>
 
   {% if status.hardcover.enabled %}
@@ -249,19 +252,19 @@ section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
     list.forEach(function (r) {
       var tile = el('div', 'tile');
       var cover = el('div', 'cover');
-      if (r.poster_url && r.poster_url.indexOf('https://image.tmdb.org/') === 0) {
+      var safePoster = false;
+      try {
+        var url = new URL(r.poster_url);
+        safePoster = url.protocol === 'https:' && !url.username && !url.password;
+      } catch (e) {}
+      if (safePoster) {
         var img = document.createElement('img');
         img.src = r.poster_url; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
         cover.appendChild(img);
       } else { cover.textContent = r.title; }
       var meta = el('div', 'meta');
       meta.appendChild(el('b', '', r.title));
-      meta.appendChild(el('small', '', 'Because ' + r.member + ' finished ' + r.seed_title + '…'));
-      if (r.description) {
-        var d = el('small', '', r.description.length > 140 ? r.description.slice(0, 140) + '…' : r.description);
-        d.style.display = 'block'; d.style.marginTop = '4px';
-        meta.appendChild(d);
-      }
+      meta.appendChild(el('small', '', 'Because ' + r.member + ' finished ' + r.seed_title));
       var holder = el('div');
       var medium = el('span', 'badge', r.medium);
       medium.style.background = '#374151';

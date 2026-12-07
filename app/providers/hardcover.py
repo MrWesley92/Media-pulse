@@ -7,6 +7,7 @@ from app.models import Book, Member, ProviderResult, WeeklyEvent, parse_time
 from app.providers import gather_members
 
 URL = "https://api.hardcover.app/v1/graphql"
+HISTORY_PAGE_SIZE = 100
 QUERY = """
 query MediaPulse($user: Int!, $since_date: date!, $since_time: timestamptz!) {
   current: user_books(where: {user_id: {_eq: $user}, status_id: {_eq: 2}}) {
@@ -21,18 +22,37 @@ query MediaPulse($user: Int!, $since_date: date!, $since_time: timestamptz!) {
 }
 """
 
+HISTORY_QUERY = """
+query DiscoverReadBooks($user: Int!, $limit: Int!, $offset: Int!) {
+  user_books(where: {user_id: {_eq: $user}, status_id: {_eq: 3}},
+    order_by: {id: asc}, limit: $limit, offset: $offset) {
+    book { id title cached_similar_book_ids }
+  }
+}
+"""
+
+SIMILAR_QUERY = """
+query DiscoverSimilarBooks($ids: [Int!]!) {
+  books(where: {id: {_in: $ids}}) { id title description image { url } }
+}
+"""
+
+
+async def graphql(client: httpx.AsyncClient, token: str, text: str, variables: dict | None = None) -> dict:
+    response = await client.post(URL, headers={"Authorization": f"Bearer {token}"},
+                                 json={"query": text, "variables": variables or {}})
+    response.raise_for_status()
+    data = response.json()
+    if data.get("errors"):
+        raise ValueError(f"Hardcover GraphQL errors: {data['errors']}")
+    return data["data"]
+
 
 async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = None) -> ProviderResult:
     name, color = (member.name, member.color) if member else ("", "")
-    headers = {"Authorization": f"Bearer {token}"}
 
     async def query(text: str, variables: dict | None = None) -> dict:
-        response = await client.post(URL, headers=headers, json={"query": text, "variables": variables or {}})
-        response.raise_for_status()
-        data = response.json()
-        if data.get("errors"):
-            raise ValueError(f"Hardcover GraphQL errors: {data['errors']}")
-        return data["data"]
+        return await graphql(client, token, text, variables)
 
     me = await query("query { me { id } }")
     user = me["me"][0]["id"]
@@ -74,6 +94,37 @@ async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = N
                                           title=item.title, detail=item.author, member=name, member_color=color))
     return ProviderResult(member=name, snapshot={"currently_reading": current, "recent_finishes": finished},
                           events=events)
+
+
+async def discover_books(client: httpx.AsyncClient, token: str) -> list[dict]:
+    user = (await graphql(client, token, "query { me { id } }"))["me"][0]["id"]
+    history = []
+    while True:
+        rows = (await graphql(client, token, HISTORY_QUERY,
+                              {"user": user, "limit": HISTORY_PAGE_SIZE, "offset": len(history)}))["user_books"]
+        history.extend(rows)
+        if len(rows) < HISTORY_PAGE_SIZE:
+            break
+
+    read_books = [row["book"] for row in history if row.get("book")]
+    read_ids = {book["id"] for book in read_books}
+    scores: dict[int, float] = {}
+    seeds: dict[int, str] = {}
+    for book in read_books:
+        for rank, book_id in enumerate(book.get("cached_similar_book_ids") or []):
+            if not isinstance(book_id, int) or isinstance(book_id, bool) or book_id in read_ids:
+                continue
+            scores[book_id] = scores.get(book_id, 0) + 1 / (rank + 1)
+            seeds.setdefault(book_id, book["title"])
+    ids = sorted(scores, key=lambda book_id: (-scores[book_id], book_id))[:100]
+    books = (await graphql(client, token, SIMILAR_QUERY, {"ids": ids}))["books"] if ids else []
+    by_id = {book["id"]: book for book in books}
+    return [{"read_titles": [book["title"] for book in read_books],
+             "items": [{"title": by_id[book_id]["title"], "medium": "book",
+                        "description": by_id[book_id].get("description") or "",
+                        "poster_url": (by_id[book_id].get("image") or {}).get("url"),
+                        "seed_title": seeds[book_id]}
+                       for book_id in ids if book_id in by_id and by_id[book_id].get("title")]}]
 
 
 async def fetch_members(client: httpx.AsyncClient, members: list[Member]) -> tuple[list[ProviderResult], list[str]]:

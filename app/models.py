@@ -114,7 +114,7 @@ class Recommendation(BaseModel):
     medium: Literal["book", "movie", "show"]
     description: str = ""
     poster_url: str | None = None
-    source_api: Literal["tastedive", "tmdb"]
+    source_api: Literal["tastedive", "tmdb", "hardcover"]
 
 
 def parse_time(value: object) -> datetime | None:

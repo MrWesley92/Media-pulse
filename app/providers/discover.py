@@ -1,12 +1,14 @@
 import logging
 import re
 from datetime import timedelta
+from hashlib import sha256
 
 import httpx
 
 from app.config import Settings
 from app.db import Database
 from app.models import Recommendation, WeeklyEvent, normalize_title
+from app.providers import hardcover
 
 logger = logging.getLogger(__name__)
 
@@ -98,15 +100,35 @@ async def _cached(db: Database, key: str, load) -> list[dict]:
 
 async def recommendations(client: httpx.AsyncClient, settings: Settings, db: Database,
                           member: str | None = None, medium: str = "all") -> list[Recommendation]:
-    """Recommendations for a member's recent completions, minus anything they already know."""
+    """Recommend from recent viewing and each member's complete Hardcover read history."""
     target = None if medium == "all" else medium
     td_key = settings.tastedive_api_key.get_secret_value()
     tmdb_key = settings.tmdb_api_key.get_secret_value()
-    if not (td_key or tmdb_key):
-        return []
-    seeds = pick_seeds((await db.digest()).events, member)
     known = await db.known_titles()
     output: list[Recommendation] = []
+    if target in (None, "book"):
+        for person in await db.get_members():
+            if not person.hardcover_token or (member and person.name != member):
+                continue
+            token = person.hardcover_token
+            cache_key = f"hardcover-discover:{person.id}:{sha256(token.encode()).hexdigest()}"
+            try:
+                data = await _cached(db, cache_key, lambda: hardcover.discover_books(client, token))
+            except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+                logger.warning("Hardcover discovery failed for %r (%s)", person.name, type(exc).__name__)
+                continue
+            history = data[0]
+            owned = known.setdefault(person.name, set())
+            owned.update(normalize_title(title) for title in history["read_titles"])
+            seen = set()
+            for item in history["items"]:
+                norm = normalize_title(item["title"])
+                if norm in owned or norm in known.get("", set()) or norm in seen:
+                    continue
+                seen.add(norm)
+                output.append(Recommendation(member=person.name, member_color=person.color,
+                                             source_api="hardcover", **item))
+    seeds = pick_seeds((await db.digest()).events, member)
     for event, seed_kind in seeds:
         seed_norm = normalize_title(event.title)
         sources = []
@@ -134,4 +156,6 @@ async def recommendations(client: httpx.AsyncClient, settings: Settings, db: Dat
                 seen.add((norm, item["medium"]))
                 output.append(Recommendation(seed_title=event.title, member=event.member,
                                              member_color=event.member_color, source_api=source, **item))
-    return output
+    groups = {kind: [item for item in output if item.medium == kind] for kind in MEDIA}
+    return [items[index] for index in range(max((len(items) for items in groups.values()), default=0))
+            for items in groups.values() if index < len(items)]

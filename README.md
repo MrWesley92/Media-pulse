@@ -102,7 +102,7 @@ Komga's "recently added" feed is shared and labelled **Household** (uses the glo
 
 ## How syncing works
 
-- **Recommended next** picks up to three recent finished or watched items from the past seven days (optionally for one member) as seeds, asks TasteDive and/or TMDB for similar titles, and drops anything that member has already read or watched, plus anything in the shared Komga library. Results are cached for 24 hours per seed. The same data is available at `GET /api/discover?member=<name>&medium=all|book|movie|show`. The "already read" check only covers Hardcover's current and last-seven-days books, so older reads can still be suggested.
+- **Recommended next** uses each connected member's complete Hardcover read history to rank similar books, and up to three recent finished or watched items from the past seven days as seeds for TasteDive and/or TMDB. It excludes books already read, current books, known watched titles, and shared Komga titles. Hardcover results and other recommendations are cached for 24 hours. Scroll horizontally through the compact recommendation strip; member filters also apply. The same data is available at `GET /api/discover?member=<name>&medium=all|book|movie|show`. A Hardcover token is sufficient for book recommendations; TasteDive and TMDB keys remain optional.
 
 - Steam only reports lifetime and last-two-weeks playtime, so daily "played" activity is derived from the change between polls. The first sync only records a baseline (no activity appears for it), and playtime shows up after the game closes. A member's Steam *game details* must be public, otherwise Steam returns nothing. Cover art is loaded in your browser from Steam's CDN. Only SteamID64 values are accepted; look yours up at <https://steamid.io>.
 
