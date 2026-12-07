@@ -9,6 +9,15 @@ services:
       # Reachable from your LAN by default. The app has no login, so don't port-forward it to the internet.
       # Set MEDIA_PULSE_BIND=127.0.0.1 to restrict it to this machine.
       - "${MEDIA_PULSE_BIND:-0.0.0.0}:${MEDIA_PULSE_PORT:-8642}:8000"
+    labels:
+      # Auto-discovered by the Homepage dashboard (gethomepage.dev) when it has Docker access. Ignored otherwise.
+      homepage.group: ${HOMEPAGE_GROUP:-Media}
+      homepage.name: Media Pulse
+      homepage.icon: mdi-pulse
+      homepage.description: Household reading, watching and gaming activity
+      homepage.href: ${MEDIA_PULSE_URL:-http://localhost:8642}
+      homepage.server: ${HOMEPAGE_SERVER:-my-docker}
+      homepage.container: media-pulse
     volumes:
       - media-pulse-data:/data
     healthcheck:

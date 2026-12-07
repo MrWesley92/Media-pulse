@@ -63,6 +63,13 @@ Optional Compose variables, set in your shell or a `.env` file next to `compose.
 | `TZ` | `Europe/London` | Timezone used for the digest schedule. |
 | `MEDIA_PULSE_BIND` | `0.0.0.0` | Host address to publish on. Reachable from your LAN by default; use `127.0.0.1` to restrict it to the host machine. |
 | `MEDIA_PULSE_PORT` | `8642` | Host port to publish on. Change it if 8642 is taken. |
+| `MEDIA_PULSE_URL` | `http://localhost:8642` | Link Homepage uses for the tile. Set it to `http://<server-ip>:8642`. |
+| `HOMEPAGE_SERVER` | `my-docker` | Name of your Docker server in Homepage's `docker.yaml`. |
+| `HOMEPAGE_GROUP` | `Media` | Homepage group the tile is placed in. |
+
+### Homepage
+
+The compose file includes [Homepage](https://gethomepage.dev) labels, so if Homepage is running on the same Docker host with its Docker integration enabled, a Media Pulse tile appears automatically with no YAML editing. Set `MEDIA_PULSE_URL` and, if your server isn't called `my-docker` in Homepage's `docker.yaml`, `HOMEPAGE_SERVER`. Without Homepage the labels do nothing.
 
 ## Configuration reference
 
