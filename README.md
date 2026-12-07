@@ -17,6 +17,7 @@ Everything is cached locally in SQLite, so the dashboard loads instantly. On the
 
 - **Household members.** Add each person with their own colour, Hardcover token, Nuvio profile and optional Komga key. Filter the whole dashboard by person with one click, and see colour-coded badges on every card.
 - **Visual dashboard.** Covers and posters, progress bars, a stats summary and a this-week activity feed in a responsive dark layout.
+- **Recently watched posters.** With a TMDB API key, watched titles use their TMDB or IMDb identifiers to find posters; other titles are searched by name. Poster lookups are cached for 24 hours. Without a key, or when no artwork is found, the title remains visible.
 - **Weekly digest.** Pick the day and time in Settings, or switch it off. A push notification grouped by person: books finished, comics added, things watched, games played.
 - **Recommended next.** "Because Marc finished *Dune*…" suggestions from [TasteDive](https://tastedive.com) and [TMDB](https://www.themoviedb.org), with anything you've already read or watched filtered out. Optional, and works with either key alone.
 - **Configure in the browser.** Add service details on the Settings page instead of editing files. Saved secrets are masked and never shown again.
@@ -102,7 +103,7 @@ Komga's "recently added" feed is shared and labelled **Household** (uses the glo
 
 ## How syncing works
 
-- **Recommended next** uses each connected member's complete Hardcover read history to rank similar books, and up to three recent finished or watched items from the past seven days as seeds for TasteDive and/or TMDB. It excludes books already read, current books, known watched titles, and shared Komga titles. Hardcover results and other recommendations are cached for 24 hours. Scroll horizontally through the compact recommendation strip; member filters also apply. The same data is available at `GET /api/discover?member=<name>&medium=all|book|movie|show`. A Hardcover token is sufficient for book recommendations; TasteDive and TMDB keys remain optional.
+- **Recommended next** uses each connected member's complete Hardcover read history to rank similar books, and up to three recent finished or watched items from the past seven days as seeds for TasteDive and/or TMDB. It excludes books already read, current books, known watched titles, and shared Komga titles. Hardcover results and other recommendations are cached for 24 hours. Books, TV and movies each have their own horizontally scrollable row; member filters also apply. The same data is available at `GET /api/discover?member=<name>&medium=all|book|movie|show`. A Hardcover token is sufficient for book recommendations; TasteDive and TMDB keys remain optional.
 
 - Steam only reports lifetime and last-two-weeks playtime, so daily "played" activity is derived from the change between polls. The first sync only records a baseline (no activity appears for it), and playtime shows up after the game closes. A member's Steam *game details* must be public, otherwise Steam returns nothing. Cover art is loaded in your browser from Steam's CDN. Only SteamID64 values are accepted; look yours up at <https://steamid.io>.
 

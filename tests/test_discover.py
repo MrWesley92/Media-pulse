@@ -246,6 +246,91 @@ async def test_recommendations_interleave_media(db, monkeypatch):
     assert [r.medium for r in result[:2]] == ["book", "show"]
 
 
+@pytest.mark.parametrize(("item_id", "kind", "path", "response"), [
+    ('["tmdb:550",null,null]', "movie", "/3/movie/550", {"poster_path": "/fight.jpg"}),
+    ('["tt12345",1,2]', "series", "/3/find/tt12345", {"tv_results": [{"poster_path": "/show.jpg"}]}),
+    ('["other",null,null]', "movie", "/3/search/movie", {"results": [{"poster_path": "/other.jpg"}]}),
+])
+async def test_watch_poster_uses_identifiers_or_title(item_id, kind, path, response):
+    def handler(request):
+        assert request.url.path == path
+        if "/search/" in path:
+            assert request.url.params["query"] == "A Title"
+        if "/find/" in path:
+            assert request.url.params["external_source"] == "imdb_id"
+        return httpx.Response(200, json=response)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await discover.watch_poster(client, "secret", {
+            "id": item_id, "content_type": kind, "title": "A Title"})
+    assert result and result[0]["url"].startswith("https://image.tmdb.org/t/p/w500/")
+
+
+async def test_watch_poster_missing_and_unsafe_paths():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"results": [{"poster_path": "//evil.test/x.jpg"}]}))) as client:
+        assert await discover.watch_poster(client, "secret", {
+            "id": "other", "content_type": "movie", "title": "Title"}) == []
+        assert await discover.watch_poster(client, "secret", {
+            "id": "other", "content_type": "unknown", "title": "Title"}) == []
+
+
+async def test_watch_poster_endpoint_cache_and_scope(db, caplog):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from app.main import api_watch_poster
+
+    item = {"id": '["tmdb:550",null,null]', "title": "Fight Club", "content_type": "movie",
+            "season": None, "episode": None}
+    await db.save_result("nuvio", ProviderResult(member="Marc", snapshot={"history": [item]}))
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"poster_path": "/fight.jpg"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+            service=SimpleNamespace(settings=settings(tmdb_api_key="secret")), db=db, client=client)))
+        first = await api_watch_poster(request, "Marc", item["id"])
+        second = await api_watch_poster(request, "Marc", item["id"])
+        assert first.headers["location"] == second.headers["location"] == "https://image.tmdb.org/t/p/w500/fight.jpg"
+        assert len(calls) == 1
+        with pytest.raises(HTTPException) as exc:
+            await api_watch_poster(request, "Other", item["id"])
+        assert exc.value.status_code == 404
+        request.app.state.service.settings = settings()
+        with pytest.raises(HTTPException) as exc:
+            await api_watch_poster(request, "Marc", item["id"])
+        assert exc.value.status_code == 404
+    assert "secret" not in caplog.text
+
+
+async def test_watch_poster_failure_is_logged_and_not_cached(db, caplog):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from app.main import api_watch_poster
+
+    item = {"id": '["tmdb:550",null,null]', "title": "Fight Club", "content_type": "movie"}
+    await db.save_result("nuvio", ProviderResult(member="Marc", snapshot={"history": [item]}))
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(503) if len(calls) == 1 else httpx.Response(200, json={"poster_path": "/ok.jpg"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+            service=SimpleNamespace(settings=settings(tmdb_api_key="secret")), db=db, client=client)))
+        with pytest.raises(HTTPException) as exc:
+            await api_watch_poster(request, "Marc", item["id"])
+        assert exc.value.status_code == 502
+        assert (await api_watch_poster(request, "Marc", item["id"])).status_code == 307
+    assert len(calls) == 2 and "TMDB poster lookup failed" in caplog.text and "secret" not in caplog.text
+
+
 async def test_failing_source_does_not_hide_the_other(db, caplog):
     await seed_db(db)
 
@@ -303,7 +388,42 @@ def test_dashboard_and_api_with_hardcover_only(tmp_path, monkeypatch):
     with TestClient(app) as client:
         page = client.get("/").text
         assert '<section id="discover" >' in page
-        assert "discover-grid" in page and "scroll horizontally" in page
+        for kind, title in (("book", "Books"), ("show", "TV"), ("movie", "Movies")):
+            assert f'id="discover-{kind}-grid"' in page
+            assert f'Scroll {title} recommendations right' in page
         result = client.get("/api/discover?medium=book").json()
         assert [(item["title"], item["source_api"]) for item in result] == [("New Book", "hardcover")]
+    get_settings.cache_clear()
+
+
+def test_watched_poster_markup_and_no_key_fallback(tmp_path, monkeypatch):
+    import asyncio
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    from app.main import app
+    from app.providers import nuvio
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "watch.sqlite3"))
+    monkeypatch.setenv("NUVIO_EMAIL", "reader@example.test")
+    monkeypatch.setenv("NUVIO_PASSWORD", "password")
+    monkeypatch.setenv("NUVIO_API_KEY", "public")
+    monkeypatch.setenv("TMDB_API_KEY", "key")
+    get_settings.cache_clear()
+
+    async def no_poll(client, settings, db, members):
+        return [], []
+
+    monkeypatch.setattr(nuvio, "fetch_members", no_poll)
+    with TestClient(app) as client:
+        item = {"id": '["tmdb:550",null,null]', "title": "Fight Club", "content_type": "movie",
+                "season": None, "episode": None}
+        asyncio.run(app.state.db.save_result("nuvio", ProviderResult(member="Household", snapshot={
+            "history": [item], "progress": []})))
+        page = client.get("/").text
+        assert 'class="cover watch-cover"' in page
+        assert '/api/watch-poster?member=Household&amp;item_id=' in page
+        assert "Fight Club" in page
+        app.state.service.settings = settings(tmdb_api_key="")
+        assert 'class="cover watch-cover"' not in client.get("/").text
     get_settings.cache_clear()

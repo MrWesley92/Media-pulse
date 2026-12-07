@@ -1,4 +1,6 @@
+import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -172,6 +174,7 @@ async def dashboard_context(request: Request) -> dict:
         "request": request, "pills": pills, "reading": reading, "finished": finished, "on_deck": on_deck,
         "series": sorted(series.items()), "history": history, "progress": progress, "games": games, "events": events,
         "status": service.status, "synced": synced,
+        "watch_posters_enabled": bool(service.settings.tmdb_api_key.get_secret_value()),
         "discover_enabled": bool(any(m.hardcover_token for m in members)
                                  or service.settings.tastedive_api_key.get_secret_value()
                                  or service.settings.tmdb_api_key.get_secret_value()),
@@ -203,6 +206,30 @@ async def api_discover(request: Request, member: str | None = None, medium: str 
     items = await discover.recommendations(request.app.state.client, service.settings, request.app.state.db,
                                            scope, medium)
     return [item.model_dump() for item in items]
+
+
+@app.get("/api/watch-poster")
+async def api_watch_poster(request: Request, member: str, item_id: str):
+    service, db = request.app.state.service, request.app.state.db
+    key = service.settings.tmdb_api_key.get_secret_value()
+    if not key:
+        raise HTTPException(404, "TMDB is not configured")
+    snapshot = await db.snapshot("nuvio", member)
+    item = next((entry for entry in (snapshot or {}).get("data", {}).get("history", [])
+                 if entry.get("id") == item_id), None)
+    if not item:
+        raise HTTPException(404, "Watched item not found")
+    identity = json.dumps([item_id, item.get("title"), item.get("content_type")], ensure_ascii=True)
+    cache_key = "watch-poster:" + hashlib.sha256(identity.encode()).hexdigest()
+    try:
+        result = await discover.cached_lookup(db, cache_key,
+                                             lambda: discover.watch_poster(request.app.state.client, key, item))
+    except httpx.HTTPError as exc:
+        logger.warning("TMDB poster lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "Poster lookup failed") from exc
+    if not result:
+        raise HTTPException(404, "Poster not found")
+    return RedirectResponse(result[0]["url"], status_code=307, headers={"Cache-Control": "private, max-age=86400"})
 
 
 async def settings_context(request: Request, edit: int | None = None, **extra) -> dict:

@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from datetime import timedelta
@@ -89,7 +90,40 @@ async def tmdb(client: httpx.AsyncClient, key: str, title: str, medium: str) -> 
     return items
 
 
-async def _cached(db: Database, key: str, load) -> list[dict]:
+async def watch_poster(client: httpx.AsyncClient, key: str, item: dict) -> list[dict]:
+    content_type = str(item.get("content_type") or "").lower()
+    if content_type in ("series", "show", "tv"):
+        kind = "tv"
+    elif content_type == "movie":
+        kind = "movie"
+    else:
+        return []
+    try:
+        content_id = json.loads(item["id"])[0]
+    except (ValueError, TypeError, IndexError, KeyError):
+        content_id = ""
+    content_id = str(content_id)
+    if re.fullmatch(r"tmdb:\d+", content_id):
+        response = await client.get(f"{TMDB_URL}/{kind}/{content_id[5:]}", params={"api_key": key})
+        response.raise_for_status()
+        found = [response.json()]
+    elif re.fullmatch(r"tt\d+", content_id):
+        response = await client.get(f"{TMDB_URL}/find/{content_id}",
+                                    params={"api_key": key, "external_source": "imdb_id"})
+        response.raise_for_status()
+        found = response.json().get(f"{kind}_results") or []
+    else:
+        response = await client.get(f"{TMDB_URL}/search/{kind}",
+                                    params={"api_key": key, "query": item["title"]})
+        response.raise_for_status()
+        found = response.json().get("results") or []
+    poster = found[0].get("poster_path") if found else None
+    if not isinstance(poster, str) or not re.fullmatch(r"/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)", poster):
+        return []
+    return [{"url": f"{POSTER_BASE}{poster}"}]
+
+
+async def cached_lookup(db: Database, key: str, load) -> list[dict]:
     hit = await db.cache_get(key, CACHE_TTL)
     if hit is not None:
         return hit
@@ -113,7 +147,7 @@ async def recommendations(client: httpx.AsyncClient, settings: Settings, db: Dat
             token = person.hardcover_token
             cache_key = f"hardcover-discover:{person.id}:{sha256(token.encode()).hexdigest()}"
             try:
-                data = await _cached(db, cache_key, lambda: hardcover.discover_books(client, token))
+                data = await cached_lookup(db, cache_key, lambda: hardcover.discover_books(client, token))
             except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
                 logger.warning("Hardcover discovery failed for %r (%s)", person.name, type(exc).__name__)
                 continue
@@ -142,7 +176,7 @@ async def recommendations(client: httpx.AsyncClient, settings: Settings, db: Dat
         seen = {seed_norm}
         for source, cache_key, load in sources:
             try:
-                items = await _cached(db, cache_key, load)
+                items = await cached_lookup(db, cache_key, load)
             except httpx.HTTPError as exc:
                 # Never log the exception text: it contains the request URL and API key.
                 status = getattr(getattr(exc, "response", None), "status_code", "")
