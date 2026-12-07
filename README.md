@@ -33,18 +33,20 @@ Python 3.12 · FastAPI · Uvicorn · httpx · APScheduler · aiosqlite · Jinja2
 
 ## Quick start
 
-No configuration files are needed. Start the container, then enter your service details in the browser.
+No cloning, building or configuration files needed. Save [`compose.yaml`](compose.yaml) on your server and start it:
 
 ```bash
-docker compose up -d --build
+curl -O https://raw.githubusercontent.com/MrWesley92/Media-pulse/main/compose.yaml
+docker compose up -d
 ```
 
-Or without Compose:
+Or with plain Docker:
 
 ```bash
-docker build -t media-pulse .
-docker run -d --name media-pulse --restart unless-stopped -p 127.0.0.1:8000:8000 -v media-pulse-data:/data media-pulse
+docker run -d --name media-pulse --restart unless-stopped -p 127.0.0.1:8000:8000 -v media-pulse-data:/data ghcr.io/mrwesley92/media-pulse:latest
 ```
+
+To update later: `docker compose pull && docker compose up -d`. To build from source instead, clone the repo and run `docker build -t media-pulse .`.
 
 Then open <http://127.0.0.1:8000/> and go to **Settings** to add your household members, services, API keys and `ntfy` topic. Settings take effect immediately and are saved in the data volume, so they survive restarts and rebuilds.
 

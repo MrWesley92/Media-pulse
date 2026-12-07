@@ -1,6 +1,6 @@
 services:
   media-pulse:
-    build: .
+    image: ghcr.io/mrwesley92/media-pulse:latest
     container_name: media-pulse
     restart: unless-stopped
     environment:
