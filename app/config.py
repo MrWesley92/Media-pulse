@@ -10,7 +10,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 SERVICE_FIELDS = (
     "komga_url", "komga_api_key", "nuvio_email", "nuvio_password",
     "nuvio_api_key", "ntfy_url", "ntfy_token", "quip_engine_url", "tastedive_api_key", "tmdb_api_key", "steam_api_key",
+    "digest_enabled", "digest_day", "digest_time",
 )
+DIGEST_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 SECRET_FIELDS = frozenset(("komga_api_key", "nuvio_password", "nuvio_api_key", "ntfy_token",
                            "tastedive_api_key", "tmdb_api_key", "steam_api_key"))
 
@@ -33,6 +35,10 @@ class Settings(BaseSettings):
     tastedive_api_key: SecretStr = SecretStr("")
     tmdb_api_key: SecretStr = SecretStr("")
     steam_api_key: SecretStr = SecretStr("")
+    digest_enabled: str = "1"
+    digest_day: str = "sun"
+    digest_time: str = "19:00"
+
     @field_validator("tz")
     @classmethod
     def valid_timezone(cls, value: str) -> str:

@@ -102,6 +102,15 @@ button.danger{background:#b91c1c;margin:0;padding:6px 12px}
   <label for="ntfy_token">ntfy token</label>
   <input type="password" id="ntfy_token" name="ntfy_token" autocomplete="off" placeholder="{% if secrets_set.ntfy_token %}Saved (leave blank to keep){% endif %}">
   <label class="check"><input type="checkbox" name="clear_ntfy_token"> Remove</label>
+  <label class="check"><input type="checkbox" name="digest_enabled" value="1" {% if values.digest_enabled == "1" %}checked{% endif %}> Send a weekly digest</label>
+  <label for="digest_day">Digest day</label>
+  <select id="digest_day" name="digest_day">
+    {% for code, label in [("mon","Monday"),("tue","Tuesday"),("wed","Wednesday"),("thu","Thursday"),("fri","Friday"),("sat","Saturday"),("sun","Sunday")] %}
+    <option value="{{ code }}" {% if values.digest_day == code %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label for="digest_time">Digest time (server timezone)</label>
+  <input type="time" id="digest_time" name="digest_time" value="{{ values.digest_time }}" required>
   <label for="quip_engine_url">Quip engine URL (optional)</label>
   <input type="url" id="quip_engine_url" name="quip_engine_url" value="{{ values.quip_engine_url }}">
   <label for="tastedive_api_key">TasteDive API key (recommendations)</label>

@@ -267,3 +267,16 @@ def test_global_settings_save_keeps_blank_secrets(client):
     assert "globalkey" not in page and "hardcover_token" in page
     bad = form(client, komga_url="ftp://x")
     assert client.post("/settings", data=bad).status_code == 400
+
+
+def test_digest_schedule_is_configurable(client):
+    sched = client.app.state.scheduler
+    assert str(sched.get_job("digest").trigger).startswith("cron[day_of_week='sun'")
+    data = form(client, digest_enabled="1", digest_day="fri", digest_time="08:30")
+    assert client.post("/settings", data=data, follow_redirects=False).status_code == 303
+    trigger = str(sched.get_job("digest").trigger)
+    assert "day_of_week='fri'" in trigger and "hour='8'" in trigger and "minute='30'" in trigger
+    off = form(client)
+    client.post("/settings", data=off, follow_redirects=False)
+    assert sched.get_job("digest") is None
+    assert client.post("/settings", data=form(client, digest_enabled="1", digest_time="25:99")).status_code == 400

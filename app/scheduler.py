@@ -77,6 +77,16 @@ class Service:
         scheduler = AsyncIOScheduler(timezone=timezone)
         scheduler.add_job(self.poll, "interval", minutes=15, next_run_time=datetime.now(UTC),
                           id="poll", max_instances=1, coalesce=True)
-        scheduler.add_job(self.digest, CronTrigger(day_of_week="sun", hour=19, minute=0, timezone=timezone),
-                          id="digest", max_instances=1, coalesce=True, misfire_grace_time=3600)
+        self.reschedule_digest(scheduler)
         return scheduler
+
+    def reschedule_digest(self, scheduler: AsyncIOScheduler) -> None:
+        if scheduler.get_job("digest"):
+            scheduler.remove_job("digest")
+        if self.settings.digest_enabled != "1":
+            return
+        hour, minute = (int(part) for part in self.settings.digest_time.split(":"))
+        trigger = CronTrigger(day_of_week=self.settings.digest_day, hour=hour, minute=minute,
+                              timezone=ZoneInfo(self.settings.tz))
+        scheduler.add_job(self.digest, trigger, id="digest", max_instances=1, coalesce=True,
+                          misfire_grace_time=3600)

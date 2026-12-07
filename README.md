@@ -1,6 +1,6 @@
 # Media Pulse
 
-**One private dashboard for everything your household reads and watches, plus a Sunday evening digest.**
+**One private dashboard for everything your household reads and watches, plus a weekly digest.**
 
 Media Pulse is a small, self-hosted service that pulls activity from three places and puts it in one view:
 
@@ -11,13 +11,13 @@ Media Pulse is a small, self-hosted service that pulls activity from three place
 
 The dashboard only shows the services you've connected, so you can use just one of them.
 
-Everything is cached locally in SQLite, so the dashboard loads instantly. Every Sunday at 19:00 (Europe/London by default) it sends a Markdown summary of the past seven days to your [ntfy](https://ntfy.sh) topic.
+Everything is cached locally in SQLite, so the dashboard loads instantly. On the day and time you choose in Settings (Sunday 19:00 by default, in the server timezone, Europe/London unless `TZ` is set) it sends a Markdown summary of the past seven days to your [ntfy](https://ntfy.sh) topic.
 
 ## Features
 
 - **Household members.** Add each person with their own colour, Hardcover token, Nuvio profile and optional Komga key. Filter the whole dashboard by person with one click, and see colour-coded badges on every card.
 - **Visual dashboard.** Covers and posters, progress bars, a stats summary and a this-week activity feed in a responsive dark layout.
-- **Sunday digest.** A push notification grouped by person: books finished, comics added, things watched, games played.
+- **Weekly digest.** Pick the day and time in Settings, or switch it off. A push notification grouped by person: books finished, comics added, things watched, games played.
 - **Recommended next.** "Because Marc finished *Dune*…" suggestions from [TasteDive](https://tastedive.com) and [TMDB](https://www.themoviedb.org), with anything you've already read or watched filtered out. Optional, and works with either key alone.
 - **Configure in the browser.** Add service details on the Settings page instead of editing files. Saved secrets are masked and never shown again.
 - **Resilient syncing.** Polls every 15 minutes. A provider that is down or unconfigured is skipped without affecting the others, and Nuvio uses cursor-based delta pulls so events are never duplicated.
@@ -33,7 +33,9 @@ Python 3.12 · FastAPI · Uvicorn · httpx · APScheduler · aiosqlite · Jinja2
 
 ## Quick start
 
-No cloning, building or configuration files needed. Save [`compose.yaml`](compose.yaml) on your server and start it:
+[![Docker image](https://img.shields.io/badge/ghcr.io-mrwesley92%2Fmedia--pulse-blue?logo=docker)](https://github.com/MrWesley92/Media-pulse/pkgs/container/media-pulse)
+
+No cloning, building or configuration files needed. The image is published publicly on the [GitHub Container Registry](https://github.com/MrWesley92/Media-pulse/pkgs/container/media-pulse) for `amd64` and `arm64`, so it runs on a typical home server or a Raspberry Pi. Save [`compose.yaml`](compose.yaml) on your server and start it:
 
 ```bash
 curl -O https://raw.githubusercontent.com/MrWesley92/Media-pulse/main/compose.yaml
@@ -56,7 +58,7 @@ Optional Compose variables, set in your shell or a `.env` file next to `compose.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `TZ` | `Europe/London` | Timezone for the Sunday 19:00 digest. |
+| `TZ` | `Europe/London` | Timezone used for the digest schedule. |
 | `MEDIA_PULSE_BIND` | `127.0.0.1` | Host address to publish on. Use `0.0.0.0` to reach it from your LAN. |
 | `MEDIA_PULSE_PORT` | `8000` | Host port. |
 
@@ -87,7 +89,7 @@ Use private topic names and secure networks. The dashboard and API have **no aut
 
 Members (name, color, Hardcover token, Nuvio profile ID, optional Komga API key, optional Steam ID) are managed in **Settings → Household Members** and stored in SQLite. Hardcover tokens and Nuvio profile IDs are per member; Nuvio signs in once with the shared account and syncs each member's profile with its own delta cursor (`nuvio_history_<profile>`, `nuvio_progress_<profile>`), so Nuvio profile IDs must be unique. Saved tokens are shown masked; leave a field blank to keep it or tick its checkbox to remove it. Renaming a member keeps their history; deleting one deletes their cached data and activity.
 
-Komga's "recently added" feed is shared and labelled **Household** (uses the global API key); a member's own Komga key, if set, adds their personal On Deck. Items on both lists can appear twice. The dashboard has filter pills (client-side) and member badges; the Sunday digest is grouped per member.
+Komga's "recently added" feed is shared and labelled **Household** (uses the global API key); a member's own Komga key, if set, adds their personal On Deck. Items on both lists can appear twice. The dashboard has filter pills (client-side) and member badges; the weekly digest is grouped per member.
 
 ## How syncing works
 

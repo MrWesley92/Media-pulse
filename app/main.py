@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 from pydantic import SecretStr
 
-from app.config import SECRET_FIELDS, SERVICE_FIELDS, Settings, get_settings
+from app.config import DIGEST_DAYS, SECRET_FIELDS, SERVICE_FIELDS, Settings, get_settings
 from app.db import Database, MemberConflict
 from app.models import DEFAULT_COLOR, SHARED_COLOR, SHARED_MEMBER, Member
 from app.providers import discover
@@ -27,6 +27,7 @@ COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 PROFILE_RE = re.compile(r"^\d{1,9}$")
 STEAM_ID_RE = re.compile(r"^\d{17}$")
 MAX_MEMBERS = 20
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 MAX_FORM_BYTES = 16 * 1024
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 URL_FIELDS = ("komga_url", "ntfy_url", "quip_engine_url")
@@ -235,11 +236,16 @@ async def save_settings(request: Request):
     values: dict[str, str] = {}
     for field in SERVICE_FIELDS:
         old = getattr(current, field)
+        if field == "digest_enabled":
+            values[field] = "1" if form.get(field) else "0"
+            continue
         if field in SECRET_FIELDS:
             old = old.get_secret_value()
             new = "" if form.get(f"clear_{field}") else (form.get(field, "") or old)
         else:
             new = form.get(field, "").strip()
+            if field in ("digest_day", "digest_time"):
+                new = new or old
         if field in URL_FIELDS and new:
             parsed = urlsplit(new)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -248,6 +254,10 @@ async def save_settings(request: Request):
                     await settings_context(request, error=f"{field.replace('_', ' ')} must be a valid http(s) URL."),
                     status_code=400)
         values[field] = new
+    if values["digest_day"] not in DIGEST_DAYS or not TIME_RE.match(values["digest_time"]):
+        return templates.TemplateResponse(
+            request, "settings.html",
+            await settings_context(request, error="Choose a valid digest day and time (HH:MM)."), status_code=400)
     changed = {f for f in SERVICE_FIELDS if values[f] != (getattr(current, f).get_secret_value()
                                                         if f in SECRET_FIELDS else getattr(current, f))}
     clear = {provider for provider, fields in GROUPS.items() if changed & set(fields)}
@@ -255,6 +265,7 @@ async def save_settings(request: Request):
         await db.save_service_settings(values, clear)
         service.settings = effective_settings(request.app.state.base_settings, values)
         request.app.state.service.update_status()
+        request.app.state.service.reschedule_digest(request.app.state.scheduler)
     refresh_poll(request)
     return RedirectResponse("/settings?saved=1", status_code=303)
 
