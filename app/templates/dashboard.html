@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Pulse</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--muted:#8b93a3;--accent:#6366f1}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px}a{color:#a5b4fc;text-decoration:none}
+main{max-width:1280px;margin:0 auto;padding:24px 28px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.pill{border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 14px;border-radius:999px;cursor:pointer;font:inherit;display:inline-flex;align-items:center;gap:7px}
+.pill[aria-pressed=true]{border-color:var(--accent);background:#25283f}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:24px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat b{display:block;font-size:26px}.stat span{color:var(--muted);font-size:13px}
+.layout{display:grid;grid-template-columns:1fr 320px;gap:24px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+section{margin-bottom:28px}h2{font-size:16px;margin:0 0 6px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}
+.cover{aspect-ratio:2/3;background:#22262f;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:8px}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.meta{padding:10px}.meta b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.meta small{color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 8px;border-radius:999px;color:#fff;margin-top:6px}
+.bar{height:5px;background:#2a2e38;border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.activity{list-style:none;margin:0;padding:0}.activity li{padding:9px 0;border-bottom:1px solid var(--line)}
+.activity li:last-child{border:0}.empty,.filter-empty{color:var(--muted);font-size:14px}
+.status{color:var(--muted);font-size:13px;margin-bottom:18px}.err{color:#f87171}
+.series{margin-bottom:14px}.series h3{font-size:14px;margin:8px 0}
+</style>
+</head>
+<body>
+<header><h1>Media Pulse</h1><a href="/settings">Settings</a></header>
+<main>
+<div class="status">
+{% for name, s in status.items() %}
+  <span>{{ name|capitalize }}: {% if not s.enabled %}Not configured{% elif s.error %}<span class="err">{{ s.error }}</span>{% else %}OK{% endif %}{% if synced.get(name) %} · {{ synced[name]|fmt_date }}{% endif %}</span>{% if not loop.last %} &nbsp;|&nbsp; {% endif %}
+{% endfor %}
+</div>
+
+<div class="pills" id="pills" role="group" aria-label="Filter by member">
+  <button type="button" class="pill" data-filter="" aria-pressed="true">Everyone</button>
+  {% for p in pills %}
+  <button type="button" class="pill" data-filter="{{ p.name }}" aria-pressed="false"><span class="dot" style="background:{{ p.color|safe_color }}"></span>{{ p.name }}</button>
+  {% endfor %}
+</div>
+
+<div class="stats">
+  <div class="stat"><b id="s-reading">0</b><span>Reading</span></div>
+  <div class="stat"><b id="s-finished">0</b><span>Finished (7d)</span></div>
+  <div class="stat"><b id="s-comic">0</b><span>New comics</span></div>
+  <div class="stat"><b id="s-deck">0</b><span>On deck</span></div>
+  <div class="stat"><b id="s-watched">0</b><span>Watched (7d)</span></div>
+</div>
+
+{% macro badge(item) %}<span class="badge" style="background:{{ item.member_color|safe_color }}">{{ item.member }}</span>{% endmacro %}
+{% macro cover(url, alt) %}<div class="cover">{% if url|safe_cover_url %}<img src="{{ url|safe_cover_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ alt }}{% endif %}</div>{% endmacro %}
+
+<div class="layout">
+<div>
+  <section id="discover" {% if not discover_enabled %}data-disabled="1"{% endif %}>
+    <h2>Recommended next</h2>
+    <div class="grid" id="discover-grid"></div>
+    <div class="empty" id="discover-note">{% if discover_enabled %}Loading…{% else %}Add a TasteDive or TMDB API key in <a href="/settings">Settings</a> to see recommendations.{% endif %}</div>
+  </section>
+
+  <section class="group">
+    <h2>Currently reading</h2>
+    <div class="grid">
+    {% for b in reading %}
+      <div class="tile" data-member="{{ b.member }}" data-kind="reading">{{ cover(b.cover_url, b.title) }}
+        <div class="meta"><b>{{ b.title }}</b><small>{{ b.author }}</small>
+        {% if b.progress_percent is defined and b.progress_percent is not none %}<div class="bar"><i style="width:{{ [b.progress_percent|float, 100]|min }}%"></i></div>{% elif b.pages and b.progress_pages is not none %}<div class="bar"><i style="width:{{ [(b.progress_pages / b.pages * 100)|round|int, 100]|min }}%"></i></div>{% endif %}
+        <div>{{ badge(b) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" data-empty="reading" {% if reading %}hidden{% endif %}>Nothing in progress.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+
+  <section class="group">
+    <h2>Finished this week</h2>
+    <div class="grid">
+    {% for b in finished %}
+      <div class="tile" data-member="{{ b.member }}" data-kind="finished">{{ cover(b.cover_url, b.title) }}
+        <div class="meta"><b>{{ b.title }}</b><small>{{ b.author }}</small><div>{{ badge(b) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" {% if finished %}hidden{% endif %}>No books finished this week.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+
+  <section class="group">
+    <h2>New comics</h2>
+    {% for name, items in series %}
+    <div class="series"><h3>{{ name }}</h3><div class="grid">
+      {% for c in items %}
+      <div class="tile" data-member="{{ c.member }}" data-kind="comic"><div class="cover"><img src="/artwork/komga/{{ c.id|urlencode }}" alt="" loading="lazy"></div>
+        <div class="meta"><b>{{ c.title }}</b><div>{{ badge(c) }}</div></div></div>
+      {% endfor %}
+    </div></div>
+    {% endfor %}
+    <div class="empty" {% if series %}hidden{% endif %}>No new comics.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+
+  <section class="group">
+    <h2>On deck</h2>
+    <div class="grid">
+    {% for c in on_deck %}
+      <div class="tile" data-member="{{ c.member }}" data-kind="deck"><div class="cover"><img src="/artwork/komga/{{ c.id|urlencode }}" alt="" loading="lazy"></div>
+        <div class="meta"><b>{{ c.title }}</b><small>{{ c.series }}</small><div>{{ badge(c) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" {% if on_deck %}hidden{% endif %}>Nothing on deck.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+
+  <section class="group">
+    <h2>Continue watching</h2>
+    <div class="grid">
+    {% for w in progress %}
+      <div class="tile" data-member="{{ w.member }}" data-kind="progress"><div class="meta"><b>{{ w.title }}</b>
+        <small>{% if w.season is not none %}S{{ '%02d'|format(w.season) }}E{{ '%02d'|format(w.episode or 0) }}{% else %}{{ w.content_type }}{% endif %}</small>
+        {% if w.duration and w.position is not none %}<div class="bar"><i style="width:{{ [(w.position / w.duration * 100)|round|int, 100]|min }}%"></i></div>{% endif %}
+        <div>{{ badge(w) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" {% if progress %}hidden{% endif %}>Nothing in progress.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+
+  <section class="group">
+    <h2>Recently watched</h2>
+    <div class="grid">
+    {% for w in history %}
+      <div class="tile" data-member="{{ w.member }}" data-kind="history"><div class="meta"><b>{{ w.title }}</b>
+        <small>{% if w.season is not none %}S{{ '%02d'|format(w.season) }}E{{ '%02d'|format(w.episode or 0) }}{% else %}{{ w.content_type }}{% endif %}</small>
+        <div>{{ badge(w) }}</div></div></div>
+    {% endfor %}
+    </div>
+    <div class="empty" {% if history %}hidden{% endif %}>Nothing watched yet.</div>
+    <div class="filter-empty" hidden>No items for this member.</div>
+  </section>
+</div>
+
+<aside>
+  <div class="panel">
+    <h2>This week</h2>
+    <ul class="activity" id="activity">
+    {% for e in events %}
+      <li data-member="{{ e.member }}" data-kind="{{ e.kind }}"><b>{{ e.title }}</b>{% if e.detail %}<br><small>{{ e.detail }}</small>{% endif %}<br>
+        <span class="badge" style="background:{{ e.member_color|safe_color }}">{{ e.member }}</span> <small>{{ e.timestamp|fmt_date }}</small></li>
+    {% endfor %}
+    </ul>
+    <div class="empty" {% if events %}hidden{% endif %}>No activity this week.</div>
+    <div class="filter-empty" hidden>No activity for this member.</div>
+  </div>
+</aside>
+</div>
+</main>
+<script>
+(function () {
+  var pills = document.querySelectorAll('#pills .pill');
+  var items = document.querySelectorAll('[data-member]');
+  function apply(member) {
+    pills.forEach(function (p) { p.setAttribute('aria-pressed', String(p.dataset.filter === member)); });
+    var counts = {reading: 0, finished: 0, comic: 0, deck: 0, watched: 0};
+    items.forEach(function (el) {
+      var show = !member || el.dataset.member === member;
+      el.hidden = !show;
+      if (show && el.dataset.kind in counts) counts[el.dataset.kind]++;
+    });
+    Object.keys(counts).forEach(function (k) { document.getElementById('s-' + k).textContent = counts[k]; });
+    document.querySelectorAll('.group, aside .panel').forEach(function (group) {
+      var all = group.querySelectorAll('[data-member]');
+      var visible = Array.prototype.some.call(all, function (el) { return !el.hidden; });
+      var empty = group.querySelector('.empty');
+      var note = group.querySelector('.filter-empty');
+      group.querySelectorAll('.series').forEach(function (s) {
+        s.hidden = !Array.prototype.some.call(s.querySelectorAll('[data-member]'), function (el) { return !el.hidden; });
+      });
+      if (note) note.hidden = visible || all.length === 0;
+    });
+  }
+  pills.forEach(function (p) { p.addEventListener('click', function () { apply(p.dataset.filter); }); });
+
+  var discover = document.getElementById('discover');
+  var grid = document.getElementById('discover-grid');
+  var note = document.getElementById('discover-note');
+  var cache = {};
+  var current = null;
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function render(list) {
+    grid.textContent = '';
+    note.hidden = list.length > 0;
+    note.textContent = 'No recommendations yet. Finish something to get suggestions.';
+    list.forEach(function (r) {
+      var tile = el('div', 'tile');
+      var cover = el('div', 'cover');
+      if (r.poster_url && r.poster_url.indexOf('https://image.tmdb.org/') === 0) {
+        var img = document.createElement('img');
+        img.src = r.poster_url; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+        cover.appendChild(img);
+      } else { cover.textContent = r.title; }
+      var meta = el('div', 'meta');
+      meta.appendChild(el('b', '', r.title));
+      meta.appendChild(el('small', '', 'Because ' + r.member + ' finished ' + r.seed_title + '…'));
+      if (r.description) {
+        var d = el('small', '', r.description.length > 140 ? r.description.slice(0, 140) + '…' : r.description);
+        d.style.display = 'block'; d.style.marginTop = '4px';
+        meta.appendChild(d);
+      }
+      var holder = el('div');
+      var medium = el('span', 'badge', r.medium);
+      medium.style.background = '#374151';
+      var who = el('span', 'badge', r.member);
+      who.style.background = /^#[0-9a-fA-F]{6}$/.test(r.member_color) ? r.member_color : '#6b7280';
+      who.style.marginLeft = '4px';
+      holder.appendChild(medium); holder.appendChild(who);
+      meta.appendChild(holder);
+      tile.appendChild(cover); tile.appendChild(meta);
+      grid.appendChild(tile);
+    });
+  }
+  function loadDiscover(member) {
+    if (discover.dataset.disabled) return;
+    current = member;
+    if (cache[member]) { render(cache[member]); return; }
+    grid.textContent = ''; note.hidden = false; note.textContent = 'Loading…';
+    fetch('/api/discover?member=' + encodeURIComponent(member || 'Everyone'))
+      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .then(function (list) { cache[member] = list; if (current === member) render(list); })
+      .catch(function () { if (current === member) { note.hidden = false; note.textContent = 'Recommendations are unavailable right now.'; } });
+  }
+  pills.forEach(function (p) { p.addEventListener('click', function () { apply(p.dataset.filter); loadDiscover(p.dataset.filter); }); });
+  loadDiscover('');
+  apply('');
+})();
+</script>
+</body>
+</html>

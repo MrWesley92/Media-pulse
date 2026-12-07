@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Media Pulse</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--muted:#8b93a3;--accent:#6366f1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px}a{color:#a5b4fc;text-decoration:none}
+main{max-width:860px;margin:0 auto;padding:24px 28px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:20px}
+h2{margin:0 0 12px;font-size:17px}label{display:block;margin:12px 0 4px;font-size:13px;color:var(--muted)}
+input[type=text],input[type=url],input[type=email],input[type=password]{width:100%;padding:9px 11px;background:#0f1115;border:1px solid var(--line);border-radius:8px;color:var(--text);font:inherit}
+input[type=color]{width:56px;height:36px;border:1px solid var(--line);background:none;border-radius:8px}
+.check{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:13px;color:var(--muted)}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;cursor:pointer;margin-top:16px}
+button.danger{background:#b91c1c;margin:0;padding:6px 12px}
+.msg{padding:10px 14px;border-radius:8px;margin-bottom:16px}.ok{background:#14351f}.bad{background:#451a1a}
+.member{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.member:last-of-type{border:0}.badge{display:inline-block;padding:2px 10px;border-radius:999px;color:#fff;font-size:13px}
+.links{color:var(--muted);font-size:13px;margin-top:4px}.actions{display:flex;gap:10px;align-items:center}
+.hint{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><h1>Settings</h1><a href="/">← Dashboard</a></header>
+<main>
+{% if saved %}<div class="msg ok">Saved.</div>{% endif %}
+{% if error %}<div class="msg bad">{{ error }}</div>{% endif %}
+
+<div class="card" id="members">
+  <h2>Household Members</h2>
+  {% for m in members %}
+  <div class="member">
+    <div>
+      <span class="badge" style="background:{{ m.color|safe_color }}">{{ m.name }}</span>
+      <div class="links">
+        Hardcover: {% if m.has_hardcover %}linked ({{ m.hardcover }}){% else %}—{% endif %} ·
+        Nuvio: {% if m.nuvio %}profile {{ m.nuvio }}{% else %}—{% endif %} ·
+        Komga: {% if m.has_komga %}key set ({{ m.komga }}){% else %}shared key{% endif %}
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/settings?edit={{ m.id }}#member-form">Edit</a>
+      <button type="button" class="danger" data-delete="{{ m.id }}" data-name="{{ m.name }}">Delete</button>
+    </div>
+  </div>
+  {% else %}
+  <p class="hint">No members yet.</p>
+  {% endfor %}
+</div>
+
+<form class="card" id="member-form" method="post" action="/settings/members">
+  <h2>{% if editing %}Edit member{% else %}Add member{% endif %}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if editing %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}
+  <label for="name">Name</label>
+  <input type="text" id="name" name="name" maxlength="40" required value="{{ editing.name if editing else '' }}">
+  <label for="color">Color</label>
+  <input type="color" id="color" name="color" value="{{ (editing.color if editing else default_color)|safe_color }}">
+  <label for="hardcover_token">Hardcover token</label>
+  <input type="password" id="hardcover_token" name="hardcover_token" autocomplete="off"
+         placeholder="{% if editing and editing.has_hardcover %}{{ editing.hardcover }} (leave blank to keep){% endif %}">
+  {% if editing and editing.has_hardcover %}<label class="check"><input type="checkbox" name="clear_hardcover_token"> Remove token</label>{% endif %}
+  <label for="nuvio_profile_id">Nuvio profile ID</label>
+  <input type="text" id="nuvio_profile_id" name="nuvio_profile_id" inputmode="numeric" pattern="\d{1,9}" value="{{ editing.nuvio if editing and editing.nuvio else '' }}">
+  <label for="komga_api_key">Komga API key (optional)</label>
+  <input type="password" id="komga_api_key" name="komga_api_key" autocomplete="off"
+         placeholder="{% if editing and editing.has_komga %}{{ editing.komga }} (leave blank to keep){% endif %}">
+  {% if editing and editing.has_komga %}<label class="check"><input type="checkbox" name="clear_komga_api_key"> Remove key</label>{% endif %}
+  <button type="submit">{% if editing %}Save changes{% else %}Add member{% endif %}</button>
+  {% if editing %} <a href="/settings#members">Cancel</a>{% endif %}
+</form>
+
+<form class="card" method="post" action="/settings">
+  <h2>Shared services</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="komga_url">Komga URL</label>
+  <input type="url" id="komga_url" name="komga_url" value="{{ values.komga_url }}">
+  <label for="g_komga_api_key">Komga API key (shared feed)</label>
+  <input type="password" id="g_komga_api_key" name="komga_api_key" autocomplete="off" placeholder="{% if secrets_set.komga_api_key %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_komga_api_key"> Remove</label>
+  <label for="nuvio_email">Nuvio email</label>
+  <input type="email" id="nuvio_email" name="nuvio_email" value="{{ values.nuvio_email }}">
+  <label for="nuvio_password">Nuvio password</label>
+  <input type="password" id="nuvio_password" name="nuvio_password" autocomplete="off" placeholder="{% if secrets_set.nuvio_password %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_nuvio_password"> Remove</label>
+  <label for="nuvio_api_key">Nuvio API key</label>
+  <input type="password" id="nuvio_api_key" name="nuvio_api_key" autocomplete="off" placeholder="{% if secrets_set.nuvio_api_key %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_nuvio_api_key"> Remove</label>
+  <label for="ntfy_url">ntfy URL</label>
+  <input type="url" id="ntfy_url" name="ntfy_url" value="{{ values.ntfy_url }}">
+  <label for="ntfy_token">ntfy token</label>
+  <input type="password" id="ntfy_token" name="ntfy_token" autocomplete="off" placeholder="{% if secrets_set.ntfy_token %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_ntfy_token"> Remove</label>
+  <label for="quip_engine_url">Quip engine URL (optional)</label>
+  <input type="url" id="quip_engine_url" name="quip_engine_url" value="{{ values.quip_engine_url }}">
+  <label for="tastedive_api_key">TasteDive API key (recommendations)</label>
+  <input type="password" id="tastedive_api_key" name="tastedive_api_key" autocomplete="off" placeholder="{% if secrets_set.tastedive_api_key %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_tastedive_api_key"> Remove</label>
+  <label for="tmdb_api_key">TMDB API key (recommendations)</label>
+  <input type="password" id="tmdb_api_key" name="tmdb_api_key" autocomplete="off" placeholder="{% if secrets_set.tmdb_api_key %}Saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="clear_tmdb_api_key"> Remove</label>
+  <button type="submit">Save</button>
+</form>
+</main>
+<script>
+document.querySelectorAll('[data-delete]').forEach(function (btn) {
+  btn.addEventListener('click', async function () {
+    if (!confirm('Delete ' + btn.dataset.name + ' and their activity?')) return;
+    var res = await fetch('/settings/members/' + btn.dataset.delete, {method: 'DELETE', headers: {'X-CSRF-Token': {{ csrf|tojson }}}});
+    if (res.ok) location.href = '/settings?saved=1#members'; else alert('Delete failed (' + res.status + ')');
+  });
+});
+</script>
+</body>
+</html>
