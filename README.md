@@ -17,12 +17,15 @@ Everything is cached locally in SQLite, so the dashboard loads instantly. On the
 
 - **Household members.** Add each person with their own colour, Hardcover token, Nuvio profile and optional Komga key. Filter the whole dashboard by person with one click, and see colour-coded badges on every card.
 - **Visual dashboard.** Covers and posters, progress bars, a stats summary and a this-week activity feed in a responsive dark layout.
+- **Reading activity.** The weekly feed and digest include Hardcover page progress detected between polls and completed Komga books or chapters, attributed to the linked member (or the shared Komga account).
 - **Recently watched posters.** With a TMDB API key, watched titles use their TMDB or IMDb identifiers to find posters; other titles are searched by name. Poster lookups are cached for 24 hours. Without a key, or when no artwork is found, the title remains visible.
 - **Weekly digest.** Pick the day and time in Settings, or switch it off. A push notification grouped by person: books finished, comics added, things watched, games played.
 - **Recommended next.** "Because Marc finished *Dune*…" suggestions from [TasteDive](https://tastedive.com) and [TMDB](https://www.themoviedb.org), with anything you've already read or watched filtered out. Optional, and works with either key alone.
 - **Configure in the browser.** Add service details on the Settings page instead of editing files. Saved secrets are masked and never shown again.
 - **Resilient syncing.** Polls every 15 minutes. A provider that is down or unconfigured is skipped without affecting the others, and Nuvio uses cursor-based delta pulls so events are never duplicated.
 - **Optional webhook.** Post a short headline to a `ha-quip-engine` webhook after each digest.
+
+Hardcover page tracking starts after the first successful sync and records the time a change was detected; progress made between polls is combined. Komga reports when a book or chapter was marked complete, rather than individual page turns. Link a personal Komga API key to a household member for their reading activity.
 
 ## Tech stack
 

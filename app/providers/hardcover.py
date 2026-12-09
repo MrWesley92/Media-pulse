@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.db import Database
 from app.models import Book, Member, ProviderResult, WeeklyEvent, parse_time
 from app.providers import gather_members
 
@@ -48,7 +49,8 @@ async def graphql(client: httpx.AsyncClient, token: str, text: str, variables: d
     return data["data"]
 
 
-async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = None) -> ProviderResult:
+async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = None,
+                db: Database | None = None) -> ProviderResult:
     name, color = (member.name, member.color) if member else ("", "")
 
     async def query(text: str, variables: dict | None = None) -> dict:
@@ -59,6 +61,7 @@ async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = N
     now = datetime.now(UTC)
     since = now - timedelta(days=7)
     data = await query(QUERY, {"user": user, "since_date": since.date().isoformat(), "since_time": since.isoformat()})
+    now = datetime.now(UTC)
 
     def book(row: dict, read: dict | None = None) -> Book:
         metadata = row["book"]
@@ -92,6 +95,18 @@ async def fetch(client: httpx.AsyncClient, token: str, member: Member | None = N
                 events.append(WeeklyEvent(key=f"hardcover:{user}:{row['id']}:{read['id']}:{item.finished_at.isoformat()}",
                                           provider="hardcover", kind="finished", timestamp=item.finished_at,
                                           title=item.title, detail=item.author, member=name, member_color=color))
+    if db is not None:
+        stored = await db.snapshot("hardcover", name)
+        if stored is not None:
+            previous = {item["id"]: item for item in stored["data"].get("currently_reading", [])}
+            for item in current + finished:
+                before = previous.get(item["id"], {}).get("progress_pages")
+                after = item.get("progress_pages")
+                if isinstance(before, int) and isinstance(after, int) and after > before:
+                    events.append(WeeklyEvent(
+                        key=f"hardcover:progress:{user}:{item['id']}:{now.isoformat()}",
+                        provider="hardcover", kind="reading_progress", timestamp=now, title=item["title"],
+                        detail=f"{after - before} pages read (page {after})", member=name, member_color=color))
     return ProviderResult(member=name, snapshot={"currently_reading": current, "recent_finishes": finished},
                           events=events)
 
@@ -127,7 +142,8 @@ async def discover_books(client: httpx.AsyncClient, token: str) -> list[dict]:
                        for book_id in ids if book_id in by_id and by_id[book_id].get("title")]}]
 
 
-async def fetch_members(client: httpx.AsyncClient, members: list[Member]) -> tuple[list[ProviderResult], list[str]]:
+async def fetch_members(client: httpx.AsyncClient, members: list[Member],
+                        db: Database | None = None) -> tuple[list[ProviderResult], list[str]]:
     """Fetch every member that has a Hardcover token, tagging results with that member."""
     return await gather_members([m for m in members if m.hardcover_token],
-                                lambda member: fetch(client, member.hardcover_token, member))
+                                lambda member: fetch(client, member.hardcover_token, member, db))

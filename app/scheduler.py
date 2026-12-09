@@ -55,7 +55,7 @@ class Service:
     async def poll(self) -> None:
         async with self.lock:
             settings, members = self.settings, self.members
-            await self._sync("hardcover", lambda: hardcover.fetch_members(self.client, members))
+            await self._sync("hardcover", lambda: hardcover.fetch_members(self.client, members, self.db))
             await self._sync("komga", lambda: komga.fetch_all(
                 self.client, settings.komga_url, settings.komga_api_key.get_secret_value(), members))
             await self._sync("nuvio", lambda: nuvio.fetch_members(self.client, settings, self.db, members))

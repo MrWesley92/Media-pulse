@@ -5,12 +5,18 @@ import httpx
 from app.config import Settings
 from app.models import SHARED_MEMBER, Digest, WeeklyEvent
 
-SECTIONS = (("finished", "Books finished"), ("added", "Comics added"), ("watched", "Watched"), ("played", "Played"))
+SECTIONS = (("finished", "Books finished"), ("reading_progress", "Reading progress"),
+            ("added", "Comics added"), ("chapter_read", "Chapters read"),
+            ("watched", "Watched"), ("played", "Played"))
 
 
 def _summary(events: list[WeeklyEvent]) -> str:
     counts = Counter(event.kind for event in events)
     base = f"{counts['finished']} books finished, {counts['added']} comics added, {counts['watched']} watched"
+    if counts["reading_progress"]:
+        base += f", {counts['reading_progress']} reading updates"
+    if counts["chapter_read"]:
+        base += f", {counts['chapter_read']} chapters read"
     played = counts['played']
     return base + (f", {played} games played" if played else "")
 
